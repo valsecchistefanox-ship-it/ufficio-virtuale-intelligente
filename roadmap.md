@@ -1,0 +1,8 @@
+# Ufficio virtuale
+- [ ] Creare ufficio e viste per clienti, lavori, listino, agenda, incassi, email e impiegate.
+- [ ] Salvare dati personali in Lovable Cloud con accesso protetto.
+- [ ] Aggiungere skill distinte modificabili e conversazione AI senza scritture automatiche.
+- [ ] Verificare viste, salvataggi e regole di conferma.
+- [ ] Collegare i servizi personali dopo la scelta e l'autorizzazione di Stefano.
+- [ ] Personalizzare nome, settore e istruzioni per ogni ufficio senza condividere dati tra clienti.
+- [ ] Predisporre collegamenti personali Google e indicare chiaramente gli altri servizi ancora da attivare.
