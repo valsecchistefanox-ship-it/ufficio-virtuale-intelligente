@@ -6,3 +6,4 @@
 - [ ] Collegare i servizi personali dopo la scelta e l'autorizzazione di Stefano.
 - [ ] Personalizzare nome, settore e istruzioni per ogni ufficio senza condividere dati tra clienti.
 - [ ] Predisporre collegamenti personali Google e indicare chiaramente gli altri servizi ancora da attivare.
+- [x] Spiegare in italiano che Create client riguarda l'applicazione Google, non i clienti aziendali.

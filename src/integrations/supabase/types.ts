@@ -221,6 +221,7 @@ export type Database = {
           content: string
           created_at: string
           id: string
+          proposal: Json | null
           role: string
           user_id: string
         }
@@ -230,6 +231,7 @@ export type Database = {
           content: string
           created_at?: string
           id?: string
+          proposal?: Json | null
           role: string
           user_id: string
         }
@@ -238,7 +240,36 @@ export type Database = {
           content?: string
           created_at?: string
           id?: string
+          proposal?: Json | null
           role?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      office_settings: {
+        Row: {
+          email: string
+          name: string
+          owner_name: string
+          phone: string
+          sector: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          email?: string
+          name?: string
+          owner_name?: string
+          phone?: string
+          sector?: string
+          user_id: string
+        }
+        Update: {
+          email?: string
+          name?: string
+          owner_name?: string
+          phone?: string
+          sector?: string
           user_id?: string
         }
         Relationships: []
