@@ -15,7 +15,7 @@ const settingsSchema = z.object({
   name: z.string().trim().min(1).max(80),
   sector: z.string().trim().min(1).max(200),
   owner_name: z.string().max(80).default(""),
-  email: z.string().max(200).default(""),
+  email: z.union([z.email(), z.literal("")]).default(""),
   phone: z.string().max(60).default(""),
 });
 

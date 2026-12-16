@@ -76,9 +76,10 @@ export async function readOffice(
   page = 1,
 ): Promise<OfficeData> {
   let total = 0;
-  // The controllo section builds backups, CSV exports and reports, so it must
-  // read every row rather than only the first page of 30.
-  const loadAllRows = section === "controllo";
+  // Overview, operations and controllo build dashboards, alerts, backups and
+  // reports from the whole archive, so they must not be limited to page 1.
+  const loadAllRows =
+    section === "controllo" || section === "panoramica" || section === "operazioni";
   async function read(kind: Kind): Promise<Entry[]> {
     const filter = section === kind ? q : "";
     const offset = section === kind ? (pageNumber(page) - 1) * 30 : 0;

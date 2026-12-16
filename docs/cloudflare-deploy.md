@@ -22,28 +22,28 @@ Non modificare manualmente `.output/`: viene rigenerato da ogni build.
 
 ### Build-time / client (pubbliche, esposte al browser)
 
-| Variabile | Uso |
-| --- | --- |
-| `VITE_SUPABASE_URL` | URL pubblico del progetto Supabase/Lovable Cloud |
+| Variabile                       | Uso                                               |
+| ------------------------------- | ------------------------------------------------- |
+| `VITE_SUPABASE_URL`             | URL pubblico del progetto Supabase/Lovable Cloud  |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Chiave publishable Supabase (pubblica per design) |
-| `VITE_SUPABASE_PROJECT_ID` | Project id Supabase |
+| `VITE_SUPABASE_PROJECT_ID`      | Project id Supabase                               |
 
 Le stesse variabili senza prefisso `VITE_` sono usate lato SSR/Worker:
 
-| Variabile | Uso |
-| --- | --- |
-| `SUPABASE_URL` | URL backend Supabase |
+| Variabile                  | Uso                                                        |
+| -------------------------- | ---------------------------------------------------------- |
+| `SUPABASE_URL`             | URL backend Supabase                                       |
 | `SUPABASE_PUBLISHABLE_KEY` | Chiave publishable per verificare i token e rispettare RLS |
 
 ### Solo server (segreti; mai nel bundle client)
 
-| Variabile | Obbligatoria | Note |
-| --- | --- | --- |
-| `LOVABLE_API_KEY` | per AI gateway | Se assente, l'app usa il fallback offline deterministico |
-| `SUPABASE_SERVICE_ROLE_KEY` | solo se servono operazioni admin | Da non esporre mai al browser |
-| `LOVABLE_CRON_SECRET` | per endpoint cron | Secreto condiviso per `Authorization: Bearer ...` |
-| `LOVABLE_CRON_SECRET_PREVIOUS` | opzionale | Rotazione senza downtime |
-| `OFFICE_AI_MODEL` | opzionale | Default `openai/gpt-6-astra` |
+| Variabile                      | Obbligatoria                     | Note                                                     |
+| ------------------------------ | -------------------------------- | -------------------------------------------------------- |
+| `LOVABLE_API_KEY`              | per AI gateway                   | Se assente, l'app usa il fallback offline deterministico |
+| `SUPABASE_SERVICE_ROLE_KEY`    | solo se servono operazioni admin | Da non esporre mai al browser                            |
+| `LOVABLE_CRON_SECRET`          | per endpoint cron                | Secreto condiviso per `Authorization: Bearer ...`        |
+| `LOVABLE_CRON_SECRET_PREVIOUS` | opzionale                        | Rotazione senza downtime                                 |
+| `OFFICE_AI_MODEL`              | opzionale                        | Default `openai/gpt-6-astra`                             |
 
 ## 3. Lovable Cloud
 
@@ -59,17 +59,13 @@ Le stesse variabili senza prefisso `VITE_` sono usate lato SSR/Worker:
 
 1. Collegare il repository o caricare l'output della build.
 2. Build command: `npm run build`.
-3. Deploy dall'output Nitro generato, ad esempio:
-
-   ```sh
-   npx nitro deploy --prebuilt
-   ```
-
-   oppure direttamente con Wrangler dalla cartella che contiene `wrangler.json`:
+3. Deploy dall'output Nitro generato con Wrangler dalla cartella che contiene
+   `wrangler.json`:
 
    ```sh
    (cd .output/server && npx wrangler deploy)
    ```
+
 4. Impostare i secret con `npx wrangler secret put <NOME>` o dalla dashboard Cloudflare.
 5. Non committare `.env`, `.dev.vars` o file di credenziali.
 6. Verificare che il Worker abbia accesso a `SUPABASE_URL`,

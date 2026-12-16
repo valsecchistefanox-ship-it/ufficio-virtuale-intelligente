@@ -163,11 +163,15 @@ export function ControlSection({
             : `${outcome.extensions} voci locali ripristinate`,
         );
       }
+      const summary = parts.length
+        ? `Ripristino completato: ${parts.join(", ")}.`
+        : "Ripristino completato: nessuna scheda da importare.";
+      const warningText = outcome.warnings.length
+        ? ` ${outcome.warnings.slice(0, 2).join(" ")}`
+        : "";
       onNotice(
-        parts.length
-          ? `Ripristino completato: ${parts.join(", ")}.`
-          : "Ripristino completato: nessuna scheda da importare.",
-        outcome.failed ? "error" : "success",
+        `${summary}${warningText}`,
+        outcome.failed || outcome.warnings.length ? "error" : "success",
       );
       for (const warning of outcome.warnings) {
         console.warn("Office restore", warning);

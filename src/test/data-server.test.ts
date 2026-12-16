@@ -188,15 +188,16 @@ function fakeClient(counts: Partial<Record<Kind, number>>): SupabaseClient<Datab
 }
 
 describe("Office data loading", () => {
+  const counts: Partial<Record<Kind, number>> = {
+    clienti: 520,
+    lavori: 35,
+    listino: 40,
+    agenda: 32,
+    fatture: 31,
+    email: 30,
+  };
+
   it("loads every row for controllo so backups and exports are complete", async () => {
-    const counts: Partial<Record<Kind, number>> = {
-      clienti: 520,
-      lavori: 35,
-      listino: 40,
-      agenda: 32,
-      fatture: 31,
-      email: 30,
-    };
     const office = await readOffice(fakeClient(counts), USER_ID, "controllo");
 
     expect(office.items.clienti).toHaveLength(520);
@@ -211,6 +212,16 @@ describe("Office data loading", () => {
     };
     expect(backup.items.clienti).toHaveLength(520);
     expect(backup.items.lavori).toHaveLength(35);
+  });
+
+  it("loads every row for overview and operations alerts and pipeline", async () => {
+    const db = fakeClient(counts);
+    for (const section of ["panoramica", "operazioni"] as const) {
+      const office = await readOffice(db, USER_ID, section);
+      expect(office.items.clienti).toHaveLength(520);
+      expect(office.items.fatture).toHaveLength(31);
+      expect(office.items.agenda).toHaveLength(32);
+    }
   });
 
   it("keeps 30-row pagination for regular list sections", async () => {

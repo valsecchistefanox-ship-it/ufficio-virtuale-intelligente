@@ -1,26 +1,125 @@
-# Ufficio Virtuale Intelligente
+# Impiegata V2 — Ufficio Virtuale Intelligente
 
-Creiamo il mio ufficio con l accesso al mio telefono meil calendario e così via ogni imoegata con skill.md diverse
+Gestionale per una ditta di serramenti, box doccia e parapetti con quattro impiegate virtuali
+specializzate (Segreteria, Commerciale, Amministrazione, Ufficio tecnico), ciascuna con il proprio
+file `skill.md`.
 
-Contesto: i file allegati (impiegata-virtuale-v2.html e il PDF "Impiegata Virtuale - Guida e Codice v2") descrivono l'impiegata virtuale di partenza: gestionale per una ditta di serramenti, box doccia e parapetti, con clienti, preventivi e ordini, listino, agenda, fatture e incassi, email e chatbot AI che prepara e chiede conferma prima di scrivere dati. L'ufficio deve avere più impiegate virtuali, ognuna con il proprio file skill.md diverso.
+L'app è pensata per un uso personale/aziendale con account separati: i dati di ogni utente sono
+protetti da autenticazione Supabase/Lovable Cloud e da RLS. Le impiegate AI preparano bozze e
+proposte, ma nessuna modifica ai dati o invio viene eseguito senza conferma esplicita.
 
-This project was built with [Lovable](https://lovable.dev).
+## Stack e compatibilità Lovable
 
-## Build with Lovable
+- **Framework**: TanStack Start + React 19 + TypeScript + Vite
+- **Template Lovable**: `.lovable/project.json` (`tanstack_start_ts_current`)
+- **Configurazione build**: `@lovable.dev/vite-tanstack-config`
+- **Backend**: Supabase (Lovable Cloud) con auth, RLS e server functions
+- **AI**: Lovable AI Gateway (`@lovable.dev/ai-gateway`) con fallback offline deterministico
+- **Output produzione**: Nitro preset `cloudflare-module` (Cloudflare Workers)
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/ccdd4d7b-6cf5-4204-8ce2-7d597a466bed).
+Il progetto è già compatibile con l'ambiente Lovable/TanStack Start: non è necessaria alcuna
+migrazione di framework o runtime.
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+## Requisiti
 
-## Development
+- Node.js 22+ (o Bun 1.4+)
+- Un progetto Supabase/Lovable Cloud con lo schema core applicato
+- Per l'AI live: `LOVABLE_API_KEY` configurata solo lato server/Lovable Cloud
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+## Avvio locale
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+# Con Bun (lockfile incluso) oppure con npm
+bun install
+# npm install
+
+cp .env.example .env
+# Compila .env con i valori pubblici del tuo progetto Supabase.
+# NON committare .env: è già ignorato da Git.
+bun run dev   # oppure npm run dev
 ```
+
+Il file `.env` deve contenere solo le variabili pubbliche del client:
+
+```dotenv
+VITE_SUPABASE_URL=https://<project>.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+VITE_SUPABASE_PROJECT_ID=<project-id>
+SUPABASE_URL=https://<project>.supabase.co
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+SUPABASE_PROJECT_ID=<project-id>
+```
+
+Le variabili server-only (`LOVABLE_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `LOVABLE_CRON_SECRET`)
+vanno inserite solo nei secret di Lovable Cloud / Cloudflare, mai in `.env` committati o nel codice
+client. Vedi `.env.example` e `docs/cloudflare-deploy.md`.
+
+## Comandi
+
+| Comando                           | Uso                                             |
+| --------------------------------- | ----------------------------------------------- |
+| `npm run dev`                     | Avvia il server di sviluppo Vite/TanStack Start |
+| `npm run build`                   | Build produzione Cloudflare in `.output/`       |
+| `npm run preview`                 | Anteprima della build                           |
+| `npx tsc --noEmit`                | Controllo TypeScript                            |
+| `npm run test` / `npx vitest run` | Test Vitest                                     |
+| `npm run lint`                    | ESLint + Prettier                               |
+| `npm run format`                  | Formattazione Prettier                          |
+
+Verifiche complete prima di pubblicare:
+
+```sh
+npx tsc --noEmit
+npx vitest run
+npm run lint
+npm run build
+```
+
+## Rotte principali
+
+| Rota                | Descrizione                                         |
+| ------------------- | --------------------------------------------------- |
+| `/`                 | Landing page con accesso e demo                     |
+| `/auth`             | Login/registrazione email e Google                  |
+| `/demo/$section`    | Demo locale con dati di esempio (nessun dato reale) |
+| `/ufficio/$section` | Ufficio autenticato dell'utente                     |
+
+Sezioni dell'ufficio: `panoramica`, `impiegate`, `clienti`, `lavori`, `listino`, `agenda`,
+`fatture`, `email`, `operazioni`, `controllo`, `collegamenti`, `impostazioni`.
+
+## Persistenza dati
+
+- **Dati core** (`clients`, `jobs`, `appointments`, `invoices`, `price_items`, `email_drafts`,
+  `assistant_skills`, `office_messages`, `office_settings`): Supabase/Lovable Cloud con RLS
+  `user_id = auth.uid()`. Le migrazioni sono in `drizzle/migrations/` e vanno applicate tramite
+  Lovable, senza modificarle a mano.
+- **Estensioni operative** (fornitori, magazzino, rilievi, posa, archivio documentale,
+  post-vendita, automazioni, passaggi di consegne, registro attività): persistite per ora nel
+  `localStorage` del browser con chiave separata per `userId` (demo separata). Sono incluse nei
+  backup JSON e nel ripristino.
+- **Persistenza cloud delle estensioni**: specifica pronta in
+  [`docs/lovable-cloud-persistence-spec.md`](docs/lovable-cloud-persistence-spec.md), da applicare
+  tramite Lovable per migrare le estensioni su Supabase con RLS e concorrenza ottimistica.
+
+## Sicurezza e regole operative
+
+- Tutte le server functions usano `requireSupabaseAuth`; `user_id` è derivato dalla sessione.
+- Le tabelle Supabase hanno RLS attiva e policy per solo proprietario.
+- Le chiavi server-only non sono mai importate nel bundle client.
+- Import backup: validazione Zod, deduplica lato server, nessuna sovrascrittura di righe esistenti.
+- Cancellazioni ed eliminazioni richiedono conferma esplicita.
+- AI: contesto limitato all'ufficio dell'utente, output validato, nessuna azione automatica;
+  senza `LOVABLE_API_KEY` risponde un assistente offline deterministico.
+
+## Deploy e import su Lovable
+
+1. Carica/pubblica il repository GitHub (`main`) e importalo in Lovable oppure aprilo nel progetto
+   Lovable collegato.
+2. Verifica in Lovable Cloud che le variabili pubbliche Supabase (`VITE_*`, `SUPABASE_URL`,
+   `SUPABASE_PUBLISHABLE_KEY`) siano configurate e che lo schema core/RLS sia applicato.
+3. Configura i secret server (`LOVABLE_API_KEY`, `LOVABLE_CRON_SECRET`, eventuale
+   `SUPABASE_SERVICE_ROLE_KEY`) solo nella dashboard Lovable/Cloudflare.
+4. Esegui `npm run build` e verifica l'output `.output/server/wrangler.json`.
+
+Istruzioni dettagliate per Cloudflare Workers e variabili d'ambiente:
+[`docs/cloudflare-deploy.md`](docs/cloudflare-deploy.md).
