@@ -1,37 +1,324 @@
-import { createServerFn } from '@tanstack/react-start';
-import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { z } from 'zod';
-import { sections, entrySchema, validateStatus, assistantSchema, assistants } from './office/model';
+import { createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { z } from "zod";
+import {
+  sections,
+  kinds,
+  entrySchema,
+  validateStatus,
+  assistantSchema,
+  assistants,
+  type EntryInput,
+  type Kind,
+} from "./office/model";
+import { isMissingColumnError, PROPOSAL_COLUMN_HINT } from "./office/db-errors";
 
-export const getOffice=createServerFn({method:'GET'}).middleware([requireSupabaseAuth]).inputValidator(z.object({section:z.enum(sections),q:z.string().max(100).default(''),page:z.number().default(1)})).handler(async({data,context})=>{
- const {readOffice}=await import('./office/data.server');return readOffice(context.supabase,context.userId,data.section,data.q,data.page);
+const handoffContextSchema = z.object({
+  id: z.string().min(1).max(80),
+  from: assistantSchema,
+  to: assistantSchema,
+  title: z.string().trim().min(1).max(180),
+  context: z.string().max(2000).default(""),
+  relatedClient: z.string().max(180).optional(),
+  relatedJob: z.string().max(180).optional(),
+  status: z.enum(["Da prendere in carico", "In lavorazione", "Completato"]),
+  createdAt: z.string().max(40),
 });
-export const saveEntry=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(z.object({entry:entrySchema,confirmed:z.literal(true)})).handler(async({data,context})=>{
- const e=data.entry;const status=validateStatus(e);const db=context.supabase;const owner={user_id:context.userId};
- const {tables}=await import('./office/data.server');
- let result;
- switch(e.kind){
- case 'clienti': {const row={...owner,name:e.title,address:e.detail,phone:e.phone,email:e.email,notes:e.notes};result=e.id?await db.from('clients').update(row).eq('id',e.id).eq('user_id',context.userId).select('id').single():await db.from('clients').insert(row).select('id').single();break;}
- case 'lavori': {const row={...owner,title:e.title,client_name:e.detail,category:e.category,status,amount:e.amount,due_date:e.date||null,notes:e.notes};result=e.id?await db.from('jobs').update(row).eq('id',e.id).eq('user_id',context.userId).select('id').single():await db.from('jobs').insert(row).select('id').single();break;}
- case 'listino': {const row={...owner,title:e.title,supplier:e.detail,category:e.category,price:e.amount,notes:e.notes};result=e.id?await db.from('price_items').update(row).eq('id',e.id).eq('user_id',context.userId).select('id').single():await db.from('price_items').insert(row).select('id').single();break;}
- case 'agenda': {if(!e.date)throw new Error('Scegli la data dell’appuntamento.');const row={...owner,title:e.title,client_name:e.detail,category:e.category,status,appointment_date:e.date,appointment_time:e.time,location:e.location,notes:e.notes};result=e.id?await db.from('appointments').update(row).eq('id',e.id).eq('user_id',context.userId).select('id').single():await db.from('appointments').insert(row).select('id').single();break;}
- case 'fatture': {const row={...owner,title:e.title,client_name:e.detail,status,amount:e.amount,due_date:e.date||null,notes:e.notes};result=e.id?await db.from('invoices').update(row).eq('id',e.id).eq('user_id',context.userId).select('id').single():await db.from('invoices').insert(row).select('id').single();break;}
- case 'email': {const row={...owner,subject:e.title,recipient:e.detail,body:e.notes};result=e.id?await db.from('email_drafts').update(row).eq('id',e.id).eq('user_id',context.userId).select('id').single():await db.from('email_drafts').insert(row).select('id').single();break;}
- }
- if(result.error){console.error('Office save failed',tables[e.kind],result.error);throw new Error('Non riesco a salvare. Verifica i dati e riprova.');}return result.data;
-});
-export const deleteEntry=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(z.object({kind:z.enum(['clienti','lavori','listino','agenda','fatture','email']),id:z.string().uuid(),confirmed:z.literal(true)})).handler(async({data,context})=>{
- const {tables}=await import('./office/data.server');const {error}=await context.supabase.from(tables[data.kind]).delete().eq('id',data.id).eq('user_id',context.userId);if(error)throw error;return {ok:true};
-});
-export const saveSkill=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(z.object({assistantId:assistantSchema,content:z.string().trim().min(30).max(16000)})).handler(async({data,context})=>{
- const {error}=await context.supabase.from('assistant_skills').upsert({user_id:context.userId,assistant_id:data.assistantId,content:data.content});if(error)throw error;return {ok:true};
-});
-export const saveSettings=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(z.object({name:z.string().trim().min(1).max(80),sector:z.string().trim().min(1).max(200),owner_name:z.string().max(80),email:z.union([z.email(),z.literal('')]),phone:z.string().max(60)})).handler(async({data,context})=>{
- const {error}=await context.supabase.from('office_settings').upsert({...data,user_id:context.userId});if(error)throw error;return {ok:true};
-});
-export const getMessages=createServerFn({method:'GET'}).middleware([requireSupabaseAuth]).inputValidator(z.object({assistantId:assistantSchema})).handler(async({data,context})=>{
- const {data:messages,error}=await context.supabase.from('office_messages').select('id,role,content,proposal').eq('user_id',context.userId).eq('assistant_id',data.assistantId).order('created_at',{ascending:false}).order('id').limit(40);if(error)throw error;return (messages??[]).reverse();
-});
-export const askAssistant=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(z.object({assistantId:assistantSchema,message:z.string().trim().min(1).max(4000)})).handler(async({data,context})=>{
- const {answerOffice}=await import('./office/ai.server');const assistant=assistants.find(a=>a.id===data.assistantId);if(!assistant)throw new Error('Impiegata non trovata.');return answerOffice(context.supabase,context.userId,assistant,data.message);
-});
+
+export const getOffice = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    z.object({
+      section: z.enum(sections),
+      q: z.string().max(100).default(""),
+      page: z.number().default(1),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const { readOffice } = await import("./office/data.server");
+    return readOffice(context.supabase, context.userId, data.section, data.q, data.page);
+  });
+export const saveEntry = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ entry: entrySchema, confirmed: z.literal(true) }))
+  .handler(async ({ data, context }) => {
+    const e = data.entry;
+    validateStatus(e);
+    const db = context.supabase;
+    const { tables } = await import("./office/data.server");
+    const rows = await import("./office/rows.server");
+    let result;
+    switch (e.kind) {
+      case "clienti": {
+        const row = rows.clientRow(context.userId, e);
+        result = e.id
+          ? await db
+              .from("clients")
+              .update(row)
+              .eq("id", e.id)
+              .eq("user_id", context.userId)
+              .select("id")
+              .single()
+          : await db.from("clients").insert(row).select("id").single();
+        break;
+      }
+      case "lavori": {
+        const row = rows.jobRow(context.userId, e);
+        result = e.id
+          ? await db
+              .from("jobs")
+              .update(row)
+              .eq("id", e.id)
+              .eq("user_id", context.userId)
+              .select("id")
+              .single()
+          : await db.from("jobs").insert(row).select("id").single();
+        break;
+      }
+      case "listino": {
+        const row = rows.priceRow(context.userId, e);
+        result = e.id
+          ? await db
+              .from("price_items")
+              .update(row)
+              .eq("id", e.id)
+              .eq("user_id", context.userId)
+              .select("id")
+              .single()
+          : await db.from("price_items").insert(row).select("id").single();
+        break;
+      }
+      case "agenda": {
+        const row = rows.appointmentRow(context.userId, e);
+        result = e.id
+          ? await db
+              .from("appointments")
+              .update(row)
+              .eq("id", e.id)
+              .eq("user_id", context.userId)
+              .select("id")
+              .single()
+          : await db.from("appointments").insert(row).select("id").single();
+        break;
+      }
+      case "fatture": {
+        const row = rows.invoiceRow(context.userId, e);
+        result = e.id
+          ? await db
+              .from("invoices")
+              .update(row)
+              .eq("id", e.id)
+              .eq("user_id", context.userId)
+              .select("id")
+              .single()
+          : await db.from("invoices").insert(row).select("id").single();
+        break;
+      }
+      case "email": {
+        const row = rows.emailRow(context.userId, e);
+        result = e.id
+          ? await db
+              .from("email_drafts")
+              .update(row)
+              .eq("id", e.id)
+              .eq("user_id", context.userId)
+              .select("id")
+              .single()
+          : await db.from("email_drafts").insert(row).select("id").single();
+        break;
+      }
+    }
+    if (result.error) {
+      console.error("Office save failed", tables[e.kind], result.error);
+      throw new Error("Non riesco a salvare. Verifica i dati e riprova.");
+    }
+    return result.data;
+  });
+
+/** Imports validated backup entries as new records, never overwriting existing rows. */
+export const importEntries = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    z.object({
+      entries: z
+        .array(entrySchema.omit({ id: true }))
+        .min(1)
+        .max(500),
+      confirmed: z.literal(true),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const db = context.supabase;
+    const rows = await import("./office/rows.server");
+    const { readOffice } = await import("./office/data.server");
+    const { entryNaturalKey } = await import("./office/backup");
+    const grouped = new Map<Kind, EntryInput[]>();
+    for (const entry of data.entries) {
+      const list = grouped.get(entry.kind) ?? [];
+      list.push(entry);
+      grouped.set(entry.kind, list);
+    }
+
+    // Check the current server rows too, so replaying the same backup or
+    // importing from two devices can never create duplicate records.
+    const existing = await readOffice(db, context.userId, "controllo");
+    const seen = new Set<string>();
+    for (const kind of kinds) {
+      for (const entry of existing.items[kind]) seen.add(entryNaturalKey(entry));
+    }
+
+    let imported = 0;
+    let failed = 0;
+    let skipped = 0;
+    const errors: string[] = [];
+    for (const [kind, entries] of grouped) {
+      const fresh = entries.filter((entry) => {
+        const key = entryNaturalKey({ ...entry, kind });
+        if (seen.has(key)) {
+          skipped += 1;
+          return false;
+        }
+        seen.add(key);
+        return true;
+      });
+      if (!fresh.length) continue;
+      try {
+        switch (kind) {
+          case "clienti": {
+            const { error } = await db
+              .from("clients")
+              .insert(fresh.map((e) => rows.clientRow(context.userId, e)));
+            if (error) throw error;
+            break;
+          }
+          case "lavori": {
+            const { error } = await db
+              .from("jobs")
+              .insert(fresh.map((e) => rows.jobRow(context.userId, e)));
+            if (error) throw error;
+            break;
+          }
+          case "listino": {
+            const { error } = await db
+              .from("price_items")
+              .insert(fresh.map((e) => rows.priceRow(context.userId, e)));
+            if (error) throw error;
+            break;
+          }
+          case "agenda": {
+            const { error } = await db
+              .from("appointments")
+              .insert(fresh.map((e) => rows.appointmentRow(context.userId, e)));
+            if (error) throw error;
+            break;
+          }
+          case "fatture": {
+            const { error } = await db
+              .from("invoices")
+              .insert(fresh.map((e) => rows.invoiceRow(context.userId, e)));
+            if (error) throw error;
+            break;
+          }
+          case "email": {
+            const { error } = await db
+              .from("email_drafts")
+              .insert(fresh.map((e) => rows.emailRow(context.userId, e)));
+            if (error) throw error;
+            break;
+          }
+        }
+        imported += fresh.length;
+      } catch (error) {
+        failed += fresh.length;
+        console.error("Office restore failed", kind, error);
+        errors.push(`${kind}: ${error instanceof Error ? error.message : "errore sconosciuto"}`);
+      }
+    }
+
+    return { imported, failed, skipped, errors };
+  });
+export const deleteEntry = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    z.object({
+      kind: z.enum(["clienti", "lavori", "listino", "agenda", "fatture", "email"]),
+      id: z.string().uuid(),
+      confirmed: z.literal(true),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const { tables } = await import("./office/data.server");
+    const { error } = await context.supabase
+      .from(tables[data.kind])
+      .delete()
+      .eq("id", data.id)
+      .eq("user_id", context.userId);
+    if (error) throw error;
+    return { ok: true };
+  });
+export const saveSkill = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    z.object({ assistantId: assistantSchema, content: z.string().trim().min(30).max(16000) }),
+  )
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase
+      .from("assistant_skills")
+      .upsert({ user_id: context.userId, assistant_id: data.assistantId, content: data.content });
+    if (error) throw error;
+    return { ok: true };
+  });
+export const saveSettings = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    z.object({
+      name: z.string().trim().min(1).max(80),
+      sector: z.string().trim().min(1).max(200),
+      owner_name: z.string().max(80),
+      email: z.union([z.email(), z.literal("")]),
+      phone: z.string().max(60),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase
+      .from("office_settings")
+      .upsert({ ...data, user_id: context.userId });
+    if (error) throw error;
+    return { ok: true };
+  });
+export const getMessages = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ assistantId: assistantSchema }))
+  .handler(async ({ data, context }) => {
+    const { data: messages, error } = await context.supabase
+      .from("office_messages")
+      .select("id,role,content,proposal")
+      .eq("user_id", context.userId)
+      .eq("assistant_id", data.assistantId)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .limit(40);
+    if (error) {
+      if (isMissingColumnError(error, "proposal")) {
+        console.error("Office chat history schema", error);
+        throw new Error(PROPOSAL_COLUMN_HINT);
+      }
+      throw error;
+    }
+    return (messages ?? []).reverse();
+  });
+export const askAssistant = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    z.object({
+      assistantId: assistantSchema,
+      message: z.string().trim().min(1).max(4000),
+      handoffs: z.array(handoffContextSchema).max(20).default([]),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const { answerOffice } = await import("./office/ai.server");
+    const assistant = assistants.find((a) => a.id === data.assistantId);
+    if (!assistant) throw new Error("Impiegata non trovata.");
+    return answerOffice(context.supabase, context.userId, assistant, data.message, data.handoffs);
+  });

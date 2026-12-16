@@ -1,0 +1,168 @@
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { Building2 } from "lucide-react";
+import { Office } from "@/components/office/Office";
+import { supabase } from "@/integrations/supabase/client";
+import { getOffice } from "@/lib/office.functions";
+import { isSection, pageNumber, querySchema, titles } from "@/lib/office/model";
+
+export const Route = createFileRoute("/ufficio/$section")({
+  validateSearch: (search: Record<string, unknown>) => {
+    const rawPage = search["page"];
+    const parsed = querySchema.safeParse({
+      q: typeof search["q"] === "string" ? search["q"] : undefined,
+      page:
+        typeof rawPage === "number"
+          ? rawPage
+          : typeof rawPage === "string" && rawPage.trim() !== ""
+            ? Number(rawPage)
+            : undefined,
+    });
+    return parsed.success ? parsed.data : {};
+  },
+  beforeLoad: ({ params }) => {
+    if (!isSection(params.section)) {
+      throw redirect({
+        to: "/ufficio/$section",
+        params: { section: "panoramica" },
+      });
+    }
+  },
+  head: ({ params }) => {
+    const title = isSection(params.section)
+      ? `${titles[params.section]} — Ufficio`
+      : "Il mio ufficio";
+    return {
+      meta: [
+        { title },
+        {
+          name: "description",
+          content: "Spazio di lavoro personale dell'ufficio virtuale.",
+        },
+      ],
+    };
+  },
+  component: OfficeSectionPage,
+});
+
+function OfficeSectionPage() {
+  const { section } = Route.useParams();
+  const search = Route.useSearch();
+  const navigate = useNavigate();
+  const getOfficeFn = useServerFn(getOffice);
+
+  const [authState, setAuthState] = useState<"checking" | "authenticated" | "unauthenticated">(
+    "checking",
+  );
+  const [userId, setUserId] = useState<string | null>(null);
+
+  const currentSection = isSection(section) ? section : "panoramica";
+  const q = search.q ?? "";
+  const page = pageNumber(search.page);
+
+  useEffect(() => {
+    let active = true;
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!active) return;
+        if (data.session) {
+          setUserId(data.session.user.id);
+          setAuthState("authenticated");
+        } else {
+          setUserId(null);
+          setAuthState("unauthenticated");
+          navigate({ to: "/auth", replace: true });
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setUserId(null);
+        setAuthState("unauthenticated");
+        navigate({ to: "/auth", replace: true });
+      });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      if (session) {
+        setUserId(session.user.id);
+        setAuthState("authenticated");
+      } else {
+        setUserId(null);
+        setAuthState("unauthenticated");
+        navigate({ to: "/auth", replace: true });
+      }
+    });
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, [navigate]);
+
+  const officeQuery = useQuery({
+    // The user id is part of the key so cached rows can never be reused across accounts.
+    queryKey: ["office", userId, currentSection, q, page],
+    queryFn: () =>
+      getOfficeFn({
+        data: { section: currentSection, q, page },
+      }),
+    enabled: authState === "authenticated" && userId !== null,
+  });
+
+  if (authState !== "authenticated" || userId === null || officeQuery.isPending) {
+    return (
+      <div className="office-loading" role="status">
+        <div className="brand-mark">
+          <Building2 size={24} />
+        </div>
+        <p>Apro il tuo ufficio…</p>
+      </div>
+    );
+  }
+
+  if (officeQuery.isError) {
+    return (
+      <div className="office-loading" role="alert">
+        <p>Non riesco a caricare i dati del tuo ufficio.</p>
+        <div className="landing-cta">
+          <button type="button" className="button primary" onClick={() => officeQuery.refetch()}>
+            Riprova
+          </button>
+          <button
+            type="button"
+            className="button"
+            onClick={() => navigate({ to: "/auth", replace: true })}
+          >
+            Torna all&apos;accesso
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <Office
+      data={officeQuery.data}
+      section={currentSection}
+      q={q}
+      page={page}
+      onSearch={(nextQ) =>
+        navigate({
+          to: "/ufficio/$section",
+          params: { section: currentSection },
+          search: nextQ ? { q: nextQ, page: 1 } : {},
+        })
+      }
+      onPage={(nextPage) =>
+        navigate({
+          to: "/ufficio/$section",
+          params: { section: currentSection },
+          search: { ...(q ? { q } : {}), page: nextPage },
+        })
+      }
+    />
+  );
+}

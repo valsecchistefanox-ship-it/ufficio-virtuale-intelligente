@@ -1,75 +1,2314 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useNavigate } from '@tanstack/react-router';
-import { useServerFn } from '@tanstack/react-start';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LayoutDashboard, Users, FileText, CalendarDays, Wallet, Mail, Plug, Settings2, ChevronDown, ArrowUpRight, ArrowRight, Plus, Search, Bell, Building2, Sparkles, ShieldCheck, Check, X, Send, MessageSquare, Code2, Ruler, Phone, LogOut, Menu, ChevronLeft, ChevronRight, Pencil, Trash2, Clock3, CircleHelp, CheckCheck, BriefcaseBusiness } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
-import { saveEntry, deleteEntry, saveSkill, saveSettings, askAssistant, getMessages } from '@/lib/office.functions';
-import { assistants, titles, subtitles, isKind, emptyEntry, entrySchema, statusOptions, money, dateLabel, type EntryInput, type Entry, type Section, type Kind, type OfficeData, type AssistantId } from '@/lib/office/model';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  LayoutDashboard,
+  Users,
+  FileText,
+  CalendarDays,
+  Wallet,
+  Mail,
+  Plug,
+  Settings2,
+  ChevronDown,
+  ArrowUpRight,
+  ArrowRight,
+  Plus,
+  Search,
+  Bell,
+  Building2,
+  Sparkles,
+  ShieldCheck,
+  Check,
+  X,
+  Send,
+  MessageSquare,
+  Code2,
+  Ruler,
+  Phone,
+  LogOut,
+  Menu,
+  ChevronLeft,
+  ChevronRight,
+  Pencil,
+  Trash2,
+  Clock3,
+  CircleHelp,
+  CheckCheck,
+  BriefcaseBusiness,
+  Hammer,
+  BarChart3,
+  Printer,
+  FolderKanban,
+  ArrowRightLeft,
+  AlertTriangle,
+} from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  saveEntry,
+  deleteEntry,
+  saveSkill,
+  saveSettings,
+  askAssistant,
+  getMessages,
+  importEntries,
+} from "@/lib/office.functions";
+import {
+  assistants,
+  titles,
+  subtitles,
+  isKind,
+  emptyEntry,
+  entrySchema,
+  statusOptions,
+  money,
+  dateLabel,
+  matchesEntryQuery,
+  type EntryInput,
+  type Entry,
+  type Section,
+  type Kind,
+  type OfficeData,
+  type AssistantId,
+} from "@/lib/office/model";
+import {
+  analyzeOfficeAlerts,
+  assistantLabel,
+  buildHandoffDraft,
+  defaultHandoffTemplates,
+  type HandoffSuggestion,
+  type TeamHandoff,
+} from "@/lib/office/collaboration";
+import {
+  appointmentDraftFromJob,
+  buildQuotePrintHtml,
+  findClientForEntry,
+  invoiceDraftFromJob,
+} from "@/lib/office/workflows";
+import { printHtmlDocument } from "@/lib/office/print";
+import {
+  mergeWorkspaceExtensions,
+  planOfficeImport,
+  type OfficeBackup,
+  type RestoreOutcome,
+} from "@/lib/office/backup";
+import {
+  emptyWorkspaceExtensions,
+  loadUserWorkspaceExtensions,
+  loadWorkspaceExtensions,
+  saveWorkspaceExtensions,
+  type WorkspaceExtensions,
+} from "@/lib/office/workspace-store";
+import { ClientDossierModal } from "./ClientDossierModal";
+import { ConfiguratorModal } from "./ConfiguratorModal";
+import { Modal } from "./Modal";
+import { ControlSection } from "./ControlSection";
+import { OperationsSection } from "./OperationsSection";
+import { TeamCollaborationHub } from "./TeamCollaborationHub";
 
-const nav=[{section:'panoramica',icon:LayoutDashboard,label:'Panoramica'},{section:'impiegate',icon:Sparkles,label:'Le mie impiegate'},{section:'clienti',icon:Users,label:'Clienti'},{section:'lavori',icon:FileText,label:'Preventivi e ordini'},{section:'listino',icon:BriefcaseBusiness,label:'Listino prezzi'},{section:'agenda',icon:CalendarDays,label:'Agenda'},{section:'fatture',icon:Wallet,label:'Fatture e incassi'},{section:'email',icon:Mail,label:'Email'}] as const;
-function Brand(){return <div className="brand"><div className="brand-mark"><Building2 size={23}/></div><span>ufficio<span className="brand-dot">.</span></span></div>}
-export function OfficeLink({demo,section,children,className}:{demo:boolean;section:Section;children:ReactNode;className?:string}){return demo?<Link to="/demo/$section" params={{section}} className={className}>{children}</Link>:<Link to="/ufficio/$section" params={{section}} className={className}>{children}</Link>}
-function Badge({text}:{text:string}){const tone=['In produzione','Accettato','Pagata','Fatto','Attivo'].includes(text)?'green':['Inviato','Sopralluogo'].includes(text)?'blue':text==='Scaduta'?'red':'neutral';return <span className={`badge ${tone}`}><span/>{text}</span>}
-export function Office({data,section,demo=false,q='',page=1,onSearch,onPage}:{data:OfficeData;section:Section;demo?:boolean;q?:string;page?:number;onSearch:(q:string)=>void;onPage:(p:number)=>void}){
- const [local,setLocal]=useState(data);const office=demo?local:data;
- const [menu,setMenu]=useState(false);const [editor,setEditor]=useState<EntryInput|null>(null);const [confirm,setConfirm]=useState(false);const [remove,setRemove]=useState<Entry|null>(null);const [skillId,setSkillId]=useState<AssistantId|null>(null);const [chatId,setChatId]=useState<AssistantId|null>(null);const [chatPrefill,setChatPrefill]=useState('');const [notice,setNotice]=useState('');const [email,setEmail]=useState('');const [request,setRequest]=useState('');const [guide,setGuide]=useState(false);
- const qc=useQueryClient();const navigate=useNavigate();
- useEffect(()=>{supabase.auth.getUser().then(({data})=>setEmail(data.user?.email??''));},[]);
- const saveFn=useServerFn(saveEntry);const deleteFn=useServerFn(deleteEntry);const skillFn=useServerFn(saveSkill);const settingsFn=useServerFn(saveSettings);
- const invalidate=()=>qc.invalidateQueries({queryKey:['office']});
- const saving=useMutation({mutationFn:saveFn,onSuccess:()=>{invalidate();setEditor(null);setConfirm(false);setNotice('Salvato nel tuo ufficio.');},onError:e=>setNotice(e instanceof Error?e.message:'Salvataggio non riuscito.')});
- const deleting=useMutation({mutationFn:deleteFn,onSuccess:()=>{invalidate();setRemove(null);setEditor(null);setNotice('Scheda eliminata.');},onError:()=>setNotice('Non riesco a eliminare la scheda.')});
- const skillSaving=useMutation({mutationFn:skillFn,onSuccess:()=>{invalidate();setSkillId(null);setNotice('Istruzioni dell’impiegata aggiornate.');},onError:()=>setNotice('Non riesco a salvare le istruzioni.')});
- const settingsSaving=useMutation({mutationFn:settingsFn,onSuccess:()=>{invalidate();setNotice('Il tuo ufficio è stato personalizzato.');},onError:()=>setNotice('Verifica i recapiti e riprova.')});
- const edit=(entry:EntryInput)=>{setEditor(entry);setConfirm(false);setNotice('');};
- const newItem=(kind:Kind)=>edit(emptyEntry(kind));
- const chat=(id:AssistantId,prefill='')=>{setChatId(id);setChatPrefill(prefill);};
- const submitSave=()=>{if(!editor)return;if(demo){const entry={...editor,id:editor.id??crypto.randomUUID()};setLocal(old=>({...old,items:{...old.items,[entry.kind]:old.items[entry.kind].some(e=>e.id===entry.id)?old.items[entry.kind].map(e=>e.id===entry.id?entry:e):[entry,...old.items[entry.kind]]}}));setEditor(null);setConfirm(false);setNotice('Esempio salvato nella demo. I dati dimostrativi si ripristinano ricaricando.');}else saving.mutate({data:{entry:editor,confirmed:true}});};
- const handleDelete=()=>{if(!remove)return;if(demo){setLocal(old=>({...old,items:{...old.items,[remove.kind]:old.items[remove.kind].filter(e=>e.id!==remove.id)}}));setRemove(null);setEditor(null);}else deleting.mutate({data:{kind:remove.kind,id:remove.id,confirmed:true}});};
- const logout=async()=>{await qc.cancelQueries();qc.clear();await supabase.auth.signOut();navigate({to:'/auth',replace:true});};
- const goChat=(e:FormEvent)=>{e.preventDefault();if(request.trim()){chat('sofia',request);setRequest('');}};
- const daily=office.items.agenda.filter(a=>demo||a.date===new Date().toISOString().slice(0,10)).sort((a,b)=>a.time.localeCompare(b.time));
- return <div className="office-app">
- <aside className={`sidebar ${menu?'open':''}`}><div className="side-top"><Link to="/" aria-label="Ufficio, pagina iniziale"><Brand/></Link><button className="icon-button mobile-only" aria-label="Chiudi menu" onClick={()=>setMenu(false)}><X size={20}/></button></div>
- <OfficeLink demo={demo} section="impostazioni" className="workspace-switch"><span className="workspace-icon"><Building2 size={18}/></span><span><strong>{office.settings.name}</strong><small>Spazio di lavoro</small></span><ChevronDown size={15}/></OfficeLink>
- <div className="nav-caption">IL TUO SPAZIO</div><nav aria-label="Navigazione principale">{nav.map(({section:s,icon:Icon,label})=><OfficeLink key={s} demo={demo} section={s} className={`nav-item ${s===section?'active':''}`}><Icon size={19}/><span>{label}</span>{s==='impiegate'&&<span className="nav-count">4</span>}{s==='email'&&office.items.email.length>0&&<span className="nav-count">{office.items.email.length}</span>}</OfficeLink>)}</nav>
- <div className="side-bottom"><OfficeLink demo={demo} section="collegamenti" className={`nav-item ${section==='collegamenti'?'active':''}`}><Plug size={19}/><span>Collegamenti</span></OfficeLink><OfficeLink demo={demo} section="impostazioni" className={`nav-item ${section==='impostazioni'?'active':''}`}><Settings2 size={19}/><span>Impostazioni</span></OfficeLink>
- <div className="side-help"><span className="mini-spark"><Sparkles size={18}/></span><strong>Il tuo nuovo modo di lavorare</strong><p>Tu decidi. Le tue impiegate ti aiutano a fare il resto.</p><button onClick={()=>setGuide(true)}>Come funziona <ArrowUpRight size={14}/></button></div>
- <div className="user-block"><div className="user-avatar">{(office.settings.owner_name||email||'SV').slice(0,2).toUpperCase()}</div><span><strong>{office.settings.owner_name||'Il tuo account'}</strong><small>{demo?'Ufficio dimostrativo':'Ufficio personale'}</small></span>{demo?<Link to="/auth" aria-label="Accedi al tuo ufficio"><ArrowRight size={17}/></Link>:<button className="icon-button" aria-label="Esci dal tuo ufficio" onClick={logout}><LogOut size={17}/></button>}</div></div></aside>
- {menu&&<button className="menu-backdrop" aria-label="Chiudi navigazione" onClick={()=>setMenu(false)}/>}
- <div className="main-wrap"><header className="topbar"><div className="breadcrumb"><button className="icon-button mobile-only" aria-label="Apri menu" onClick={()=>setMenu(true)}><Menu size={22}/></button><span>Il mio ufficio</span><ChevronRight size={13}/><strong>{titles[section]}</strong></div><div className="top-actions"><span className="prototype-label"><span/>Prototipo</span><button className="icon-button" aria-label="Apri promemoria" onClick={()=>setNotice(office.summary.overdue?`Hai ${office.summary.overdue} fatture da controllare. Apri Fatture e incassi.`:'Non ci sono promemoria urgenti.')}><Bell size={19}/><i/></button><div className="top-avatar">{(office.settings.owner_name||'SV').slice(0,2).toUpperCase()}</div></div></header>
- <main className="office-main">
- {demo&&<div className="demo-banner"><span><span className="demo-dot"/>Stai esplorando un ufficio di esempio. Nessun dato reale è collegato.</span><Link to={email?'/ufficio/$section':'/auth'} params={email?{section:'panoramica'}:{}}> {email?'Apri il tuo ufficio':'Accedi al tuo ufficio'} <ArrowRight size={14}/></Link></div>}
- <div className="page-heading"><div>{section==='panoramica'&&<p className="date-eyebrow">{demo?'MARTEDÌ 15 DICEMBRE 2026':new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).toUpperCase()}</p>}<h1>{section==='panoramica'?`Buongiorno${office.settings.owner_name?', '+office.settings.owner_name:''}`:titles[section]}{section==='panoramica'&&<span className="greeting-dot">.</span>}</h1><p>{subtitles[section]}</p></div><div className="heading-action">{section==='panoramica'?<button className="button primary" onClick={()=>newItem('lavori')}><Plus size={17}/>Nuovo preventivo</button>:isKind(section)?<button className="button primary" onClick={()=>newItem(section)}><Plus size={17}/>{section==='clienti'?'Nuovo cliente':section==='lavori'?'Nuovo preventivo':section==='agenda'?'Nuovo appuntamento':section==='fatture'?'Nuova fattura':section==='email'?'Nuova bozza':'Nuova voce'}</button>:section==='impiegate'?<span className="team-status"><span/>4 impiegate disponibili</span>:null}</div></div>
- {notice&&<div className="notice" role="status"><Check size={17}/><span>{notice}</span><button className="icon-button" aria-label="Chiudi avviso" onClick={()=>setNotice('')}><X size={16}/></button></div>}
- {section==='panoramica'&&<>
- <div className="kpi-grid">{[{label:'Lavori in corso',value:office.summary.jobs,icon:FileText,sub:'Dai preventivi alla posa',s:'lavori'},{label:'Preventivi da seguire',value:office.summary.quotes,icon:Clock3,sub:'In preparazione o inviati',s:'lavori'},{label:'Da incassare',value:money(office.summary.receivables),icon:Wallet,sub:office.summary.overdue?`${office.summary.overdue} fatture scadute`:'Nessuna fattura scaduta',s:'fatture'},{label:'Appuntamenti oggi',value:office.summary.today,icon:CalendarDays,sub:'La tua giornata, organizzata',s:'agenda'}].map(({label,value,icon:Icon,sub,s})=><OfficeLink key={label} demo={demo} section={s as Section} className="kpi-card"><div className="kpi-top"><span>{label}</span><Icon size={18}/></div><strong>{value}</strong><div className={`kpi-bottom ${label==='Da incassare'&&office.summary.overdue?'warning-text':''}`}><span>{sub}</span><ArrowUpRight size={15}/></div></OfficeLink>)}</div>
- <section className="assistant-section"><div className="section-heading"><div><h2>La tua squadra virtuale <span className="tiny-ai">AI</span></h2><p>Ognuna con le sue competenze. Tutte al tuo fianco.</p></div><OfficeLink demo={demo} section="impiegate" className="text-link">Gestisci impiegate <ArrowRight size={15}/></OfficeLink></div><div className="assistant-grid">{assistants.map(a=><AssistantCard key={a.id} assistant={a} onChat={()=>chat(a.id)} onSkill={()=>setSkillId(a.id)}/>)}</div><div className="safety-note"><ShieldCheck size={15}/><span>Le tue impiegate preparano. Tu controlli e confermi. Nessuna azione senza il tuo consenso.</span></div></section>
- <div className="dashboard-columns"><section className="panel agenda-panel"><div className="panel-heading"><h2><CalendarDays size={18}/>La tua giornata</h2><OfficeLink demo={demo} section="agenda" className="text-link">Apri agenda <ArrowUpRight size={15}/></OfficeLink></div><div className="day-line"><strong>{demo?'Martedì, 15 dicembre':'Oggi'}</strong><span>{daily.length} appuntamenti</span></div>{daily.length?daily.slice(0,4).map((a,i)=><button className="agenda-row" key={a.id} onClick={()=>edit(a)}><div className="time-column"><strong>{a.time}</strong><span>{i===0?'1 h':'45 min'}</span></div><div className={`event-line ${i===1?'blue-line':i===2?'peach-line':''}`}/><div className="event-content"><strong>{a.title}</strong><span>{a.detail}{a.location?' · '+a.location:''}</span></div><Badge text={a.category}/></button>):<div className="empty-small"><CalendarDays size={26}/><p>La tua giornata è libera.</p><button className="text-link" onClick={()=>newItem('agenda')}>Aggiungi un appuntamento <Plus size={14}/></button></div>}<button className="panel-bottom-link" onClick={()=>newItem('agenda')}><Plus size={16}/>Aggiungi appuntamento</button></section>
- <section className="panel attention-panel"><div className="panel-heading"><h2><Clock3 size={18}/>Da tenere d’occhio</h2><span className="count-pill">{office.summary.overdue+office.summary.quotes}</span></div><div className="attention-item"><span className="attention-icon peach"><Wallet size={19}/></span><div><strong>{office.summary.overdue?`${office.summary.overdue} fatture da sollecitare`:'Incassi sotto controllo'}</strong><p>{office.summary.overdue?'Elena può preparare un promemoria gentile.':'Controlla scadenze e pagamenti con Elena.'}</p><button className="text-link" onClick={()=>chat('elena','Aiutami a controllare le fatture scadute e prepara un sollecito.')}>Chiedi a Elena <ArrowRight size={14}/></button></div></div><div className="attention-item"><span className="attention-icon blue"><FileText size={19}/></span><div><strong>{office.summary.quotes} preventivi da seguire</strong><p>Un piccolo richiamo può fare la differenza.</p><button className="text-link" onClick={()=>chat('giulia','Quali preventivi devo seguire?')}>Chiedi a Giulia <ArrowRight size={14}/></button></div></div><div className="attention-footer"><CheckCheck size={16}/><span>Una cosa alla volta, senza dimenticare nulla.</span></div></section></div>
- <section className="panel jobs-panel"><div className="panel-heading"><h2>Gli ultimi lavori</h2><OfficeLink demo={demo} section="lavori" className="text-link">Tutti i lavori <ArrowRight size={15}/></OfficeLink></div><EntryTable entries={office.items.lavori.slice(0,4)} kind="lavori" onEdit={edit}/></section>
- <section className="ask-banner"><div className="ask-symbol"><Sparkles size={24}/></div><div className="ask-intro"><h2>Cosa possiamo fare per te?</h2><p>Scrivi come parleresti a un’impiegata del tuo ufficio.</p></div><form onSubmit={goChat}><input aria-label="Chiedi alla tua squadra" placeholder="Es. prepara un preventivo per Rossi…" value={request} onChange={e=>setRequest(e.target.value)}/><button className="icon-button" aria-label="Chiedi a Sofia" disabled={!request.trim()}><ArrowRight size={20}/></button></form></section>
- <div className="connection-strip"><span><Plug size={16}/>Il tuo ufficio, connesso ai tuoi strumenti.</span><div><span><Mail size={14}/>Gmail</span><span><CalendarDays size={14}/>Google Calendar</span><OfficeLink demo={demo} section="collegamenti" className="text-link">Configura <ArrowRight size={14}/></OfficeLink></div></div>
- </>}
- {isKind(section)&&<><div className="list-toolbar"><form className="search-field" onSubmit={e=>{e.preventDefault();const form=new FormData(e.currentTarget);onSearch(String(form.get('q')??''));}}><Search size={18}/><input name="q" aria-label={`Cerca in ${titles[section]}`} key={q} defaultValue={q} placeholder={`Cerca in ${titles[section].toLowerCase()}…`}/><button className="text-link">Cerca</button></form><span>{demo?office.items[section].length:data.total} {section==='clienti'?'clienti':'elementi'}</span></div>{section==='fatture'&&<div className="fiscal-notice"><ShieldCheck size={17}/>Registrazioni interne: questi documenti non sono fatture elettroniche e non sostituiscono l’invio SDI.</div>}{section==='email'&&<div className="fiscal-notice"><Mail size={17}/>Queste sono bozze interne. Nessuna email viene inviata automaticamente.</div>}<section className="panel list-panel"><EntryTable entries={demo?office.items[section].filter(e=>e.title.toLowerCase().includes(q.toLowerCase())):office.items[section]} kind={section} onEdit={edit}/></section>{!demo&&<div className="pagination"><button className="button" disabled={page<=1} onClick={()=>onPage(page-1)}><ChevronLeft size={16}/>Precedente</button><span>Pagina {page}</span><button className="button" disabled={page*30>=data.total} onClick={()=>onPage(page+1)}>Successiva<ChevronRight size={16}/></button></div>}</>}
- {section==='impiegate'&&<><div className="assistant-grid full-team">{assistants.map(a=><AssistantCard key={a.id} assistant={a} onChat={()=>chat(a.id)} onSkill={()=>setSkillId(a.id)} expanded/>)}</div><section className="skill-explainer panel"><Code2 size={26}/><div><h2>Le competenze si costruiscono, istruzione dopo istruzione.</h2><p>Ogni impiegata ha il proprio file skill.md. Puoi adattare linguaggio, compiti e competenze alla tua attività. I nomi e i ruoli iniziali sono proposte personalizzabili; le istruzioni di sicurezza restano sempre attive.</p></div></section><div className="safety-note"><ShieldCheck size={17}/>Le istruzioni personalizzate non consentono invii o modifiche automatiche.</div></>}
- {section==='collegamenti'&&<Connections demo={demo} onExplain={setNotice}/>}
- {section==='impostazioni'&&<SettingsForm key={office.settings.name} settings={office.settings} pending={settingsSaving.isPending} onSave={s=>{if(demo){setLocal(old=>({...old,settings:s}));setNotice('Ufficio dimostrativo personalizzato. Accedi per salvare definitivamente.');}else settingsSaving.mutate({data:s});}}/>}
- <footer className="office-footer"><span>Un ufficio più semplice. Un lavoro fatto meglio.</span><span><ShieldCheck size={13}/>{demo?'Demo · dati di esempio':'Dati privati · Lovable Cloud'}</span></footer>
- </main></div>
- {editor&&<Modal title={confirm?'Conferma il salvataggio':editor.id?'Modifica scheda':'Nuova scheda'} onClose={()=>{if(!saving.isPending)setEditor(null);}}><div className="modal-title"><div><span className="eyebrow">{titles[editor.kind]}</span><h2>{confirm?'Controlla e conferma':editor.id?'Modifica scheda':`Aggiungi ${editor.kind==='clienti'?'un cliente':editor.kind==='agenda'?'un appuntamento':'una scheda'}`}</h2></div></div>{confirm?<><div className="confirmation-summary"><ShieldCheck size={24}/><h3>{editor.title}</h3><p>{editor.detail}</p>{['lavori','fatture','listino'].includes(editor.kind)&&<strong>{money(editor.amount)}</strong>}{editor.date&&<p>{dateLabel(editor.date)} {editor.kind==='agenda'?editor.time:''}</p>}<p>{editor.status}</p><p className="preserve-lines">{editor.notes}</p></div><p className="muted">{editor.kind==='email'?'Salverai una bozza interna. Nessuna email verrà inviata.':'Questa operazione modifica soltanto il tuo ufficio.'}</p><div className="modal-actions"><button className="button" disabled={saving.isPending} onClick={()=>setConfirm(false)}>Torna a modificare</button><button className="button primary" disabled={saving.isPending} onClick={submitSave}><Check size={16}/>{saving.isPending?'Salvataggio…':'Conferma e salva'}</button></div></>:<EntryForm entry={editor} onChange={setEditor} onReview={()=>setConfirm(true)} onDelete={editor.id?()=>setRemove({...editor,id:editor.id!}):undefined} demo={demo}/>}</Modal>}
- {remove&&<Modal title="Elimina scheda" onClose={()=>setRemove(null)}><h2>Eliminare questa scheda?</h2><p>«{remove.title}» verrà eliminata dal tuo ufficio. L’operazione non può essere annullata.</p><div className="modal-actions"><button className="button" onClick={()=>setRemove(null)}>Annulla</button><button className="button danger" disabled={deleting.isPending} onClick={handleDelete}>Elimina definitivamente</button></div></Modal>}
- {skillId&&<SkillEditor id={skillId} skill={office.skills.find(s=>s.assistant_id===skillId)?.content??assistants.find(a=>a.id===skillId)?.skill??''} pending={skillSaving.isPending} onClose={()=>setSkillId(null)} onSave={content=>{if(demo){setLocal(old=>({...old,skills:[...old.skills.filter(s=>s.assistant_id!==skillId),{assistant_id:skillId,content}]}));setSkillId(null);setNotice('Istruzioni modificate nella demo. Accedi per conservarle.');}else skillSaving.mutate({data:{assistantId:skillId,content}});}}/>}
- {chatId&&<Chat id={chatId} demo={demo} prefill={chatPrefill} onClose={()=>setChatId(null)} onDraft={draft=>{setChatId(null);edit(draft);}}/>}
- {guide&&<Modal title="Come funziona Ufficio" onClose={()=>setGuide(false)}><Sparkles className="guide-icon" size={32}/><h2>Tu decidi. La squadra ti affianca.</h2><div className="guide-steps"><p><b>01 · Scegli un’impiegata</b>Ogni specializzazione ha istruzioni diverse.</p><p><b>02 · Spiega cosa ti serve</b>L’AI risponde e, quando possibile, prepara una proposta.</p><p><b>03 · Controlla e conferma</b>Rivedi ogni dato prima di salvarlo. Nessuna email parte da sola.</p></div><p className="muted">La demo mostra esempi inventati. Accedendo trovi un archivio personale vuoto e protetto, da riempire con i tuoi dati.</p><button className="button primary" onClick={()=>setGuide(false)}>Ho capito</button></Modal>}
- </div>;
+const nav = [
+  { section: "panoramica", icon: LayoutDashboard, label: "Panoramica" },
+  { section: "impiegate", icon: Sparkles, label: "Le mie impiegate" },
+  { section: "clienti", icon: Users, label: "Clienti" },
+  { section: "lavori", icon: FileText, label: "Preventivi e ordini" },
+  { section: "listino", icon: BriefcaseBusiness, label: "Listino prezzi" },
+  { section: "agenda", icon: CalendarDays, label: "Agenda" },
+  { section: "fatture", icon: Wallet, label: "Fatture e incassi" },
+  { section: "email", icon: Mail, label: "Email" },
+  { section: "operazioni", icon: Hammer, label: "Commesse e Rilievi" },
+  { section: "controllo", icon: BarChart3, label: "Documenti e Controllo" },
+] as const;
+function Brand() {
+  return (
+    <div className="brand">
+      <div className="brand-mark">
+        <Building2 size={23} />
+      </div>
+      <span>
+        ufficio<span className="brand-dot">.</span>
+      </span>
+    </div>
+  );
 }
-function AssistantCard({assistant:a,onChat,onSkill,expanded=false}:{assistant:typeof assistants[number];onChat:()=>void;onSkill:()=>void;expanded?:boolean}){const Icon=a.icon==='calendar'?CalendarDays:a.icon==='file'?FileText:a.icon==='wallet'?Wallet:Ruler;return <article className={`assistant-card ${a.color}`}><div className="assistant-top"><span className="assistant-avatar">{a.initials}<i/></span><span className="role-icon"><Icon size={18}/></span></div><h3>{a.name}<span className="ai-label">AI</span></h3><div className="assistant-role">{a.role}</div><p>{a.description}</p>{expanded&&<div className="skill-tags">{a.tags.map(t=><span key={t}>{t}</span>)}</div>}<div className="assistant-controls"><button onClick={onChat}><MessageSquare size={15}/>Parla con {a.name}<ArrowUpRight size={14}/></button><button className="skill-button" aria-label={`Istruzioni di ${a.name}`} title="Modifica skill.md" onClick={onSkill}><Code2 size={16}/></button></div></article>}
-function EntryTable({entries,kind,onEdit}:{entries:Entry[];kind:Kind;onEdit:(e:Entry)=>void}){if(!entries.length)return <div className="empty-state"><BriefcaseBusiness size={32}/><h3>Qui inizia il tuo lavoro.</h3><p>Nessuna scheda trovata. Aggiungi la prima con il pulsante in alto.</p></div>;return <div className="table-scroll"><table className="office-table"><thead><tr><th>{kind==='clienti'?'Cliente':kind==='email'?'Oggetto':kind==='listino'?'Prodotto':'Descrizione'}</th><th>{kind==='clienti'?'Indirizzo':kind==='email'?'Destinatario':kind==='listino'?'Fornitore':'Cliente'}</th><th>{kind==='clienti'?'Recapiti':kind==='agenda'?'Data e ora':kind==='email'?'Tipo':'Importo'}</th><th>{kind==='listino'?'Categoria':'Stato'}</th><th><span className="sr-only">Azioni</span></th></tr></thead><tbody>{entries.map(e=><tr key={e.id}><td><button className="record-title" onClick={()=>onEdit(e)}>{kind==='lavori'&&<span className={`record-icon ${e.category==='Box doccia'?'blue':e.category==='Parapetti'?'peach':'sage'}`}><Building2 size={17}/></span>}<span><strong>{e.title}</strong>{kind==='lavori'&&<small>{e.category}</small>}</span></button></td><td>{e.detail||'—'}</td><td className="amount-cell">{kind==='clienti'?<div className="contact-links">{e.phone&&<a href={`tel:${e.phone}`}><Phone size={13}/>{e.phone}</a>}{e.email&&<a href={`mailto:${e.email}`}>{e.email}</a>}{!e.phone&&!e.email?'—':null}</div>:kind==='agenda'?`${dateLabel(e.date)} · ${e.time}`:kind==='email'?'Bozza interna':money(e.amount)}</td><td><Badge text={kind==='listino'?e.category:kind==='fatture'&&e.status!=='Pagata'&&e.date&&e.date<new Date().toISOString().slice(0,10)?'Scaduta':e.status}/></td><td><button className="icon-button" aria-label={`Apri ${e.title}`} onClick={()=>onEdit(e)}><ChevronRight size={17}/></button></td></tr>)}</tbody></table></div>}
-export function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){useEffect(()=>{const close=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close);},[onClose]);return <div className="modal-backdrop" onClick={onClose}><section role="dialog" aria-modal="true" aria-label={title} className="office-modal" onClick={e=>e.stopPropagation()}><button className="icon-button modal-close" aria-label="Chiudi finestra" onClick={onClose}><X size={20}/></button>{children}</section></div>}
-function EntryForm({entry:e,onChange,onReview,onDelete,demo}:{entry:EntryInput;onChange:(e:EntryInput)=>void;onReview:()=>void;onDelete:(()=>void)|undefined;demo:boolean}){const [error,setError]=useState('');const set=(key:keyof EntryInput,value:string|number)=>onChange({...e,[key]:value});const submit=(event:FormEvent)=>{event.preventDefault();const checked=entrySchema.omit({id:true}).safeParse(e);if(!checked.success){setError(checked.error.issues[0]?.message??'Verifica i dati.');return;}if(e.kind==='agenda'&&!e.date){setError('Scegli la data dell’appuntamento.');return;}onReview();};return <form className="office-form" onSubmit={submit}><label>{e.kind==='clienti'?'Nome o ragione sociale':e.kind==='email'?'Oggetto':'Titolo / descrizione'}<input required value={e.title} onChange={v=>set('title',v.target.value)} autoFocus/></label><label>{e.kind==='clienti'?'Indirizzo':e.kind==='listino'?'Fornitore':e.kind==='email'?'Destinatario (email)':'Nome cliente'}<input type={e.kind==='email'?'email':'text'} value={e.detail} onChange={v=>set('detail',v.target.value)}/></label>{e.kind==='clienti'?<div className="form-grid"><label>Telefono<input type="tel" value={e.phone} onChange={v=>set('phone',v.target.value)}/></label><label>Email<input type="email" value={e.email} onChange={v=>set('email',v.target.value)}/></label></div>:<div className="form-grid">{['lavori','listino','fatture'].includes(e.kind)&&<label>{e.kind==='listino'?'Prezzo (€)':'Totale IVA inclusa (€)'}<input type="number" min="0" step="0.01" value={e.amount} onChange={v=>set('amount',Number(v.target.value))}/></label>}{e.kind!=='email'&&e.kind!=='listino'&&<label>{e.kind==='agenda'?'Data':'Scadenza / consegna'}<input type="date" required={e.kind==='agenda'} value={e.date} onChange={v=>set('date',v.target.value)}/></label>}{e.kind==='agenda'&&<label>Ora<input type="time" required value={e.time} onChange={v=>set('time',v.target.value)}/></label>}{e.kind!=='email'&&<label>Stato<select value={e.status} onChange={v=>set('status',v.target.value)}>{statusOptions[e.kind].map(s=><option key={s}>{s}</option>)}</select></label>}{['lavori','listino','agenda'].includes(e.kind)&&<label>Categoria<select value={e.category} onChange={v=>set('category',v.target.value)}>{(e.kind==='agenda'?['Sopralluogo','Posa','Consegna','Incontro','Altro']:['Serramenti','Box doccia','Parapetti','Altro']).map(s=><option key={s}>{s}</option>)}</select></label>}</div>}{e.kind==='agenda'&&<label>Luogo<input value={e.location} onChange={v=>set('location',v.target.value)}/></label>}<label>{e.kind==='email'?'Testo della bozza':'Note e accordi'}<textarea rows={e.kind==='email'?7:3} value={e.notes} onChange={v=>set('notes',v.target.value)}/></label>{error&&<p className="form-error" role="alert">{error}</p>}{demo&&<p className="muted">Modalità demo: questa scheda non modifica dati reali.</p>}{e.kind==='email'&&e.detail&&e.id&&<a className="button" href={`mailto:${encodeURIComponent(e.detail)}?subject=${encodeURIComponent(e.title)}&body=${encodeURIComponent(e.notes)}`}><Mail size={15}/>Apri nella tua app di posta</a>}<div className="modal-actions">{onDelete&&<button type="button" className="button subtle-danger" onClick={onDelete}><Trash2 size={15}/>Elimina</button>}<button className="button primary"><ShieldCheck size={16}/>Rivedi e salva</button></div></form>}
-function SkillEditor({id,skill,pending,onSave,onClose}:{id:AssistantId;skill:string;pending:boolean;onSave:(s:string)=>void;onClose:()=>void}){const [text,setText]=useState(skill);const a=assistants.find(a=>a.id===id)!;return <Modal title={`Istruzioni di ${a.name}`} onClose={onClose}><span className="eyebrow">COMPETENZE PERSONALIZZATE</span><h2>Le istruzioni di {a.name}</h2><p className="muted">Un file diverso per ogni impiegata. Adattalo al tuo ufficio.</p><div className="code-toolbar"><Code2 size={16}/><span>{a.role.toLowerCase().replaceAll(' ','-')}.skill.md</span><span className="draft-label">Bozza iniziale</span></div><textarea className="skill-textarea" aria-label={`File skill di ${a.name}`} value={text} onChange={e=>setText(e.target.value)} rows={13}/><div className="safety-note"><ShieldCheck size={15}/>La conferma resta obbligatoria, anche con istruzioni personalizzate.</div><div className="modal-actions"><button className="button" onClick={()=>setText(a.skill)}>Ripristina proposta</button><button className="button primary" disabled={pending||text.trim().length<30} onClick={()=>onSave(text)}><Check size={16}/>{pending?'Salvataggio…':'Salva istruzioni'}</button></div></Modal>}
-function Chat({id,demo,prefill,onClose,onDraft}:{id:AssistantId;demo:boolean;prefill:string;onClose:()=>void;onDraft:(d:EntryInput)=>void}){const a=assistants.find(a=>a.id===id)!;const [input,setInput]=useState(prefill);const [mock,setMock]=useState<{role:string;content:string}[]>([]);const [error,setError]=useState('');const qc=useQueryClient();const messagesFn=useServerFn(getMessages);const askFn=useServerFn(askAssistant);const messages=useQuery({queryKey:['office-chat',id],queryFn:()=>messagesFn({data:{assistantId:id}}),enabled:!demo});const ask=useMutation({mutationFn:askFn,onSuccess:answer=>{if(answer.error){setError(answer.error);return;}setInput('');qc.invalidateQueries({queryKey:['office-chat',id]});},onError:()=>setError('La risposta non è arrivata. Nessun dato aziendale è stato modificato.')});const submit=(e:FormEvent)=>{e.preventDefault();if(!input.trim())return;setError('');if(demo){setMock(old=>[...old,{role:'user',content:input},{role:'assistant',content:`Esempio dimostrativo: sono ${a.name}, la tua impiegata ${a.role.toLowerCase()}. Nell’ufficio reale leggerò i tuoi archivi e ti aiuterò a preparare proposte. Qui non accedo a dati personali né a Gmail. Accedi al tuo ufficio per usare l’AI.`}]);setInput('');}else ask.mutate({data:{assistantId:id,message:input}});};return <div className="chat-backdrop" onClick={onClose}><section className="chat-drawer" role="dialog" aria-modal="true" aria-label={`Parla con ${a.name}`} onClick={e=>e.stopPropagation()}><div className="chat-header"><span className={`chat-avatar ${a.color}`}>{a.initials}</span><div><h2>{a.name}<span className="ai-label">AI</span></h2><p>{a.role}</p></div><button className="icon-button" aria-label="Chiudi conversazione" onClick={onClose}><X size={21}/></button></div><div className="chat-safety"><ShieldCheck size={15}/>Io preparo. Tu controlli e confermi.</div><div className="chat-messages"><div className="chat-welcome"><Sparkles size={28}/><h3>Come posso aiutarti?</h3><p>{a.description}</p><span>{demo?'Conversazione dimostrativa':'Le risposte AI possono contenere errori: controlla sempre.'}</span></div>{messages.isLoading&&!demo&&<p>Carico la conversazione…</p>}{messages.isError&&<p role="alert">Non riesco a caricare la conversazione.</p>}{(demo?mock:messages.data??[]).map((m,i)=><div className={`chat-message ${m.role==='user'?'from-user':'from-assistant'}`} key={i}><small>{m.role==='user'?'Tu':a.name}</small><p>{m.content}</p>{'proposal' in m&&m.proposal&&(()=>{const parsed=entrySchema.safeParse(m.proposal);return parsed.success?<button className="button" onClick={()=>onDraft(parsed.data)}><Pencil size={14}/>Rivedi la proposta</button>:null;})()}</div>)}{ask.isPending&&<div className="thinking" role="status"><Sparkles size={15}/>{a.name} sta preparando una risposta…</div>}{error&&<div className="form-error" role="alert">{error}</div>}</div><form className="chat-composer" onSubmit={submit}><textarea aria-label={`Messaggio per ${a.name}`} placeholder={`Scrivi a ${a.name}…`} value={input} onChange={e=>setInput(e.target.value)} rows={3}/><div><span>{demo?'Demo · nessuna chiamata AI':'L’AI legge solo il tuo ufficio'}</span><button className="button primary" disabled={ask.isPending||!input.trim()} aria-label={`Invia a ${a.name}`}><Send size={17}/></button></div></form></section></div>}
-function Connections({demo,onExplain}:{demo:boolean;onExplain:(s:string)=>void}){return <><div className="connection-intro"><ShieldCheck size={22}/><div><h3>Ogni ufficio, i propri account.</h3><p>Posta e calendari personali restano separati per cliente. Nessun account condiviso tra gli uffici.</p></div></div><div className="connections-grid">{[{name:'Gmail',sub:'Email e bozze personali',icon:Mail,letter:'G',tone:'blue',note:'Configurazione Google necessaria'},{name:'Google Calendar',sub:'Appuntamenti e disponibilità',icon:CalendarDays,letter:'31',tone:'sage',note:'Configurazione Google necessaria'},{name:'Microsoft 365',sub:'Outlook e calendario Microsoft',icon:Mail,letter:'M',tone:'blue',note:'Integrazione da attivare'},{name:'Telefono',sub:'Chiamate dai recapiti dei clienti',icon:Phone,letter:'',tone:'peach',note:'Apri il numero nella tua app Telefono'},{name:'Apple / iCloud',sub:'Posta e calendario Apple',icon:CalendarDays,letter:'',tone:'neutral',note:'Integrazione da sviluppare'},{name:'Altri strumenti',sub:'Un ufficio adatto alla tua attività',icon:Plug,letter:'',tone:'lavender',note:'Personalizzazione su richiesta'}].map(({name,sub,icon:Icon,letter,tone,note})=><article className="panel connection-card" key={name}><div className={`service-icon ${tone}`}>{letter||<Icon size={25}/>}</div><span className="service-status">{name==='Telefono'?'Link disponibili':'Non collegato'}</span><h3>{name}</h3><p>{sub}</p><small>{note}</small><button className="button" onClick={()=>onExplain(name==='Telefono'?'Nella scheda cliente inserisci il numero. Toccalo dall’elenco per aprire la tua app Telefono. Non leggiamo cronologia, SMS o contatti del dispositivo.':name==='Gmail'||name==='Google Calendar'?'Il collegamento personale Google non è attivo: manca l’applicazione OAuth. Per il prototipo puoi usare archivi e bozze interne. La configurazione va completata prima dell’accesso reale a Google.':`L’accesso a ${name} non è attivo in questo prototipo. Il tuo ufficio resta indipendente dal fornitore.`)}>{name==='Telefono'?'Come usare il telefono':'Dettagli configurazione'}<ArrowUpRight size={15}/></button></article>)}</div><div className="fiscal-notice"><CircleHelp size={18}/>{demo?'La demo non accede a servizi esterni.':'L’accesso Google per entrare nell’ufficio non autorizza la lettura di Gmail o Calendar.'} I collegamenti esterni sono da completare.</div></>}
-function SettingsForm({settings,pending,onSave}:{settings:OfficeData['settings'];pending:boolean;onSave:(s:OfficeData['settings'])=>void}){const [s,setS]=useState(settings);return <div className="settings-layout"><section className="panel settings-panel"><h2>Un ufficio che ti somiglia</h2><p>Queste informazioni appartengono soltanto al tuo spazio di lavoro.</p><form className="office-form" onSubmit={e=>{e.preventDefault();onSave(s);}}><label>Nome dell’ufficio<input required maxLength={80} value={s.name} onChange={e=>setS({...s,name:e.target.value})}/></label><label>Settore e attività<input required maxLength={200} value={s.sector} onChange={e=>setS({...s,sector:e.target.value})}/></label><label>Il tuo nome<input value={s.owner_name} onChange={e=>setS({...s,owner_name:e.target.value})}/></label><div className="form-grid"><label>Email aziendale<input type="email" value={s.email} onChange={e=>setS({...s,email:e.target.value})}/></label><label>Telefono aziendale<input type="tel" value={s.phone} onChange={e=>setS({...s,phone:e.target.value})}/></label></div><button className="button primary" disabled={pending}><Check size={16}/>{pending?'Salvataggio…':'Salva ufficio'}</button></form></section><section className="panel settings-note"><ShieldCheck size={26}/><h3>Pronto per essere personalizzato.</h3><p>Nome, settore e istruzioni delle impiegate possono cambiare da cliente a cliente. Ogni account ha archivi separati.</p><p>Questa è una prima versione da provare: gestione di team condivisi, abbonamenti commerciali e integrazioni esterne complete non sono ancora attivi.</p></section></div>}
+export function OfficeLink({
+  demo,
+  section,
+  children,
+  className,
+}: {
+  demo: boolean;
+  section: Section;
+  children: ReactNode;
+  className?: string;
+}) {
+  return demo ? (
+    <Link to="/demo/$section" params={{ section }} className={className}>
+      {children}
+    </Link>
+  ) : (
+    <Link to="/ufficio/$section" params={{ section }} className={className}>
+      {children}
+    </Link>
+  );
+}
+function Badge({ text }: { text: string }) {
+  const tone = ["In produzione", "Accettato", "Pagata", "Fatto", "Attivo"].includes(text)
+    ? "green"
+    : ["Inviato", "Sopralluogo"].includes(text)
+      ? "blue"
+      : text === "Scaduta"
+        ? "red"
+        : "neutral";
+  return (
+    <span className={`badge ${tone}`}>
+      <span />
+      {text}
+    </span>
+  );
+}
+export function Office({
+  data,
+  section,
+  demo = false,
+  q = "",
+  page = 1,
+  onSearch,
+  onPage,
+}: {
+  data: OfficeData;
+  section: Section;
+  demo?: boolean;
+  q?: string;
+  page?: number;
+  onSearch: (q: string) => void;
+  onPage: (p: number) => void;
+}) {
+  const [local, setLocal] = useState(data);
+  const office = demo ? local : data;
+  const [menu, setMenu] = useState(false);
+  const [editor, setEditor] = useState<EntryInput | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [remove, setRemove] = useState<Entry | null>(null);
+  const [skillId, setSkillId] = useState<AssistantId | null>(null);
+  const [chatId, setChatId] = useState<AssistantId | null>(null);
+  const [chatPrefill, setChatPrefill] = useState("");
+  const [notice, setNoticeState] = useState<{
+    text: string;
+    tone: "success" | "error";
+  } | null>(null);
+  const setNotice = (text: string, tone: "success" | "error" = "success") =>
+    setNoticeState(text ? { text, tone } : null);
+  const [email, setEmail] = useState("");
+  const [request, setRequest] = useState("");
+  const [guide, setGuide] = useState(false);
+  const [configOpen, setConfigOpen] = useState(false);
+  const [dossierClient, setDossierClient] = useState<Entry | null>(null);
+  const [profileId, setProfileId] = useState<string | null>(demo ? "demo" : null);
+  const [extensionsReady, setExtensionsReady] = useState(demo);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const [extensions, setExtensions] = useState<WorkspaceExtensions>(() =>
+    demo ? loadWorkspaceExtensions("demo", true) : emptyWorkspaceExtensions(),
+  );
+  const extensionsRef = useRef(extensions);
+  extensionsRef.current = extensions;
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  useEffect(() => {
+    let active = true;
+    if (demo) {
+      setProfileId("demo");
+      setExtensionsReady(true);
+      return () => {
+        active = false;
+      };
+    }
+    setProfileId(null);
+    setExtensionsReady(false);
+    supabase.auth
+      .getUser()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error || !data.user?.id) {
+          console.error("Office profile load failed", error);
+          setNotice("Non riesco a preparare il tuo spazio di lavoro. Ricarica la pagina.", "error");
+          return;
+        }
+        const user = data.user;
+        setEmail(user.email ?? "");
+        setProfileId(user.id);
+        setExtensions(loadUserWorkspaceExtensions(user.id, user.email ?? undefined));
+        setExtensionsReady(true);
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error("Office profile load failed", error);
+        setNotice("Non riesco a preparare il tuo spazio di lavoro. Ricarica la pagina.", "error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [demo]);
+  const storageScope = demo ? "demo" : profileId;
+  const updateExtensions = (
+    updater: (prev: WorkspaceExtensions) => WorkspaceExtensions,
+    activity?: { actor: string; action: string; detail: string },
+  ): boolean => {
+    if (!storageScope) {
+      setNotice("Sto ancora preparando il tuo spazio di lavoro: riprova tra un istante.", "error");
+      return false;
+    }
+    const prev = extensionsRef.current;
+    const next = updater(prev);
+    const withLog = activity
+      ? {
+          ...next,
+          activities: [
+            {
+              id: crypto.randomUUID(),
+              at: new Date().toISOString(),
+              actor: activity.actor,
+              action: activity.action,
+              detail: activity.detail,
+            },
+            ...next.activities,
+          ].slice(0, 80),
+        }
+      : next;
+    extensionsRef.current = withLog;
+    setExtensions(withLog);
+    if (!saveWorkspaceExtensions(storageScope, withLog)) {
+      console.error("Office workspace persist failed: localStorage non disponibile o pieno.");
+      setStorageWarning(
+        "Modifica non salvata nello spazio locale del browser (archivio pieno o non disponibile). Esporta un backup prima di chiudere l’ufficio.",
+      );
+      return false;
+    }
+    setStorageWarning(null);
+    return true;
+  };
+  const saveFn = useServerFn(saveEntry);
+  const deleteFn = useServerFn(deleteEntry);
+  const skillFn = useServerFn(saveSkill);
+  const settingsFn = useServerFn(saveSettings);
+  const invalidate = () => qc.invalidateQueries({ queryKey: ["office"] });
+  const logActivity = (action: string, detail: string) => {
+    updateExtensions((prev) => prev, {
+      actor: office.settings.owner_name || "Titolare",
+      action,
+      detail,
+    });
+  };
+  const importEntriesFn = useServerFn(importEntries);
+  const restoreBackup = async (backup: OfficeBackup): Promise<RestoreOutcome> => {
+    const plan = planOfficeImport(office, backup);
+    const warnings: string[] = [];
+    let imported = 0;
+    let failed = 0;
+    let duplicates = plan.duplicates;
+
+    if (demo) {
+      const restored = plan.entries.map<Entry>((entry) => ({
+        ...entry,
+        id: crypto.randomUUID(),
+      }));
+      setLocal((old) => {
+        const items = { ...old.items };
+        for (const entry of restored) {
+          items[entry.kind] = [entry, ...items[entry.kind]];
+        }
+        const skills = [...old.skills];
+        for (const skill of backup.skills) {
+          if (!assistants.some((assistant) => assistant.id === skill.assistant_id)) {
+            warnings.push(`Istruzioni ignorate per impiegata sconosciuta: ${skill.assistant_id}`);
+            continue;
+          }
+          const content = skill.content.trim();
+          if (content.length < 30 || content.length > 16000) {
+            warnings.push(
+              `Istruzioni non ripristinate per ${skill.assistant_id}: contenuto non valido.`,
+            );
+            continue;
+          }
+          const index = skills.findIndex((current) => current.assistant_id === skill.assistant_id);
+          const restoredSkill = { assistant_id: skill.assistant_id, content };
+          if (index >= 0) skills[index] = restoredSkill;
+          else skills.push(restoredSkill);
+        }
+        return {
+          ...old,
+          items,
+          skills,
+          settings: backup.settings ?? old.settings,
+        };
+      });
+      imported = restored.length;
+    } else {
+      for (let index = 0; index < plan.entries.length; index += 400) {
+        const chunk = plan.entries.slice(index, index + 400);
+        try {
+          const result = await importEntriesFn({
+            data: { entries: chunk, confirmed: true },
+          });
+          imported += result.imported;
+          failed += result.failed;
+          duplicates += result.skipped;
+          warnings.push(...result.errors);
+        } catch (error) {
+          failed += chunk.length;
+          warnings.push(
+            error instanceof Error ? error.message : "Import delle schede non riuscito.",
+          );
+        }
+      }
+      if (backup.settings) {
+        try {
+          await settingsFn({ data: backup.settings });
+        } catch (error) {
+          warnings.push(
+            error instanceof Error
+              ? `Impostazioni non ripristinate: ${error.message}`
+              : "Impostazioni non ripristinate.",
+          );
+        }
+      }
+      for (const skill of backup.skills) {
+        if (!assistants.some((assistant) => assistant.id === skill.assistant_id)) {
+          warnings.push(`Istruzioni ignorate per impiegata sconosciuta: ${skill.assistant_id}`);
+          continue;
+        }
+        const content = skill.content.trim();
+        if (content.length < 30 || content.length > 16000) {
+          warnings.push(
+            `Istruzioni non ripristinate per ${skill.assistant_id}: contenuto non valido.`,
+          );
+          continue;
+        }
+        try {
+          await skillFn({
+            data: {
+              assistantId: skill.assistant_id as AssistantId,
+              content,
+            },
+          });
+        } catch (error) {
+          warnings.push(
+            error instanceof Error
+              ? `Istruzioni non ripristinate: ${error.message}`
+              : "Istruzioni non ripristinate.",
+          );
+        }
+      }
+      invalidate();
+    }
+
+    let extensionCount = 0;
+    const restoredExtensions = backup.extensions;
+    if (restoredExtensions) {
+      extensionCount = Object.values(restoredExtensions).reduce(
+        (sum, list) => sum + list.length,
+        0,
+      );
+      const applied = updateExtensions(
+        (prev) => mergeWorkspaceExtensions(prev, restoredExtensions),
+        {
+          actor: "Backup e ripristino",
+          action: "Ripristinate voci locali",
+          detail: `${extensionCount} voci${backup.exportedAt ? ` dal backup del ${backup.exportedAt.slice(0, 10)}` : ""}`,
+        },
+      );
+      if (!applied) {
+        extensionCount = 0;
+        warnings.push(
+          "Voci locali non ripristinate: lo spazio di archiviazione del browser non è disponibile o è pieno.",
+        );
+      }
+    }
+
+    return {
+      imported,
+      failed,
+      duplicates,
+      extensions: extensionCount,
+      warnings,
+    };
+  };
+  const saving = useMutation({
+    mutationFn: saveFn,
+    onSuccess: () => {
+      invalidate();
+      setEditor(null);
+      setConfirm(false);
+      setNotice("Salvato nel tuo ufficio.");
+    },
+    onError: (e) =>
+      setNotice(e instanceof Error ? e.message : "Salvataggio non riuscito.", "error"),
+  });
+  const deleting = useMutation({
+    mutationFn: deleteFn,
+    onSuccess: () => {
+      invalidate();
+      setRemove(null);
+      setEditor(null);
+      setNotice("Scheda eliminata.");
+    },
+    onError: () => setNotice("Non riesco a eliminare la scheda.", "error"),
+  });
+  const skillSaving = useMutation({
+    mutationFn: skillFn,
+    onSuccess: () => {
+      invalidate();
+      setSkillId(null);
+      setNotice("Istruzioni dell’impiegata aggiornate.");
+    },
+    onError: () => setNotice("Non riesco a salvare le istruzioni.", "error"),
+  });
+  const settingsSaving = useMutation({
+    mutationFn: settingsFn,
+    onSuccess: () => {
+      invalidate();
+      setNotice("Il tuo ufficio è stato personalizzato.");
+    },
+    onError: () => setNotice("Verifica i recapiti e riprova.", "error"),
+  });
+  const edit = (entry: EntryInput) => {
+    setEditor(entry);
+    setConfirm(false);
+    setNotice("");
+  };
+  const newItem = (kind: Kind) => edit(emptyEntry(kind));
+  const chat = (id: AssistantId, prefill = "") => {
+    setChatId(id);
+    setChatPrefill(prefill);
+  };
+  const confirmHandoff = (
+    from: AssistantId,
+    suggestion: HandoffSuggestion,
+    message: string,
+    openChat: boolean,
+  ) => {
+    const draft = buildHandoffDraft({
+      from,
+      to: suggestion.to,
+      reason: suggestion.reason,
+      message,
+      office,
+    });
+    const handoff: TeamHandoff = {
+      id: crypto.randomUUID(),
+      from,
+      to: suggestion.to,
+      title: draft.title,
+      context: draft.context,
+      status: "Da prendere in carico",
+      createdAt: new Date().toISOString(),
+      ...(draft.relatedClient ? { relatedClient: draft.relatedClient } : {}),
+      ...(draft.relatedJob ? { relatedJob: draft.relatedJob } : {}),
+    };
+    updateExtensions((prev) => ({ ...prev, handoffs: [handoff, ...prev.handoffs] }), {
+      actor: `${assistantLabel(from)} -> ${assistantLabel(suggestion.to)}`,
+      action: "Passaggio incarico confermato dall’AI",
+      detail: draft.title,
+    });
+    if (openChat) {
+      setChatId(suggestion.to);
+      setChatPrefill(draft.context);
+      setNotice(
+        `Passaggio creato: chat di ${assistantLabel(suggestion.to)} aperta con il contesto completo.`,
+      );
+    } else {
+      setChatId(null);
+      setNotice(`Passaggio di consegne creato per ${assistantLabel(suggestion.to)}.`);
+    }
+  };
+  const submitSave = () => {
+    if (!editor) return;
+    const savedTitle = editor.title;
+    const savedKind = editor.kind;
+    if (demo) {
+      const entry = { ...editor, id: editor.id ?? crypto.randomUUID() };
+      setLocal((old) => ({
+        ...old,
+        items: {
+          ...old.items,
+          [entry.kind]: old.items[entry.kind].some((e) => e.id === entry.id)
+            ? old.items[entry.kind].map((e) => (e.id === entry.id ? entry : e))
+            : [entry, ...old.items[entry.kind]],
+        },
+      }));
+      updateExtensions((prev) => prev, {
+        actor: office.settings.owner_name || "Titolare",
+        action: `Salvataggio ${savedKind}`,
+        detail: savedTitle,
+      });
+      setEditor(null);
+      setConfirm(false);
+      setNotice("Esempio salvato nella demo. I dati dimostrativi si ripristinano ricaricando.");
+    } else {
+      saving.mutate(
+        { data: { entry: editor, confirmed: true } },
+        { onSuccess: () => logActivity(`Salvataggio ${savedKind}`, savedTitle) },
+      );
+    }
+  };
+  const handleDelete = () => {
+    if (!remove) return;
+    const removedKind = remove.kind;
+    const removedTitle = remove.title;
+    const removedId = remove.id;
+    if (demo) {
+      setLocal((old) => ({
+        ...old,
+        items: {
+          ...old.items,
+          [remove.kind]: old.items[remove.kind].filter((e) => e.id !== remove.id),
+        },
+      }));
+      updateExtensions((prev) => prev, {
+        actor: office.settings.owner_name || "Titolare",
+        action: `Eliminazione ${remove.kind}`,
+        detail: remove.title,
+      });
+      setRemove(null);
+      setEditor(null);
+    } else {
+      deleting.mutate(
+        { data: { kind: removedKind, id: removedId, confirmed: true } },
+        {
+          onSuccess: () => logActivity(`Eliminazione ${removedKind}`, removedTitle),
+        },
+      );
+    }
+  };
+  const logout = async () => {
+    await qc.cancelQueries();
+    qc.clear();
+    await supabase.auth.signOut();
+    navigate({ to: "/auth", replace: true });
+  };
+  const goChat = (e: FormEvent) => {
+    e.preventDefault();
+    if (request.trim()) {
+      chat("sofia", request);
+      setRequest("");
+    }
+  };
+  const [today, setToday] = useState(() => new Date().toISOString().slice(0, 10));
+  useEffect(() => {
+    const now = new Date();
+    const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    setToday(localToday);
+  }, []);
+  const daily = office.items.agenda
+    .filter((a) => demo || a.date === today)
+    .sort((a, b) => a.time.localeCompare(b.time));
+  const alerts = analyzeOfficeAlerts(office, today);
+  const printJob = (job: Entry) => {
+    const client = findClientForEntry(office, job);
+    const html = buildQuotePrintHtml(office, job, client);
+    printHtmlDocument(html, {
+      onError: (message) => setNotice(`Stampa non avviata: ${message}`, "error"),
+    });
+    updateExtensions((prev) => prev, {
+      actor: "Documenti",
+      action: "Generato preventivo PDF/stampa",
+      detail: job.title,
+    });
+  };
+  return (
+    <div className="office-app">
+      <aside className={`sidebar ${menu ? "open" : ""}`}>
+        <div className="side-top">
+          <Link to="/" aria-label="Ufficio, pagina iniziale">
+            <Brand />
+          </Link>
+          <button
+            className="icon-button mobile-only"
+            aria-label="Chiudi menu"
+            onClick={() => setMenu(false)}
+          >
+            <X size={20} />
+          </button>
+        </div>
+        <OfficeLink demo={demo} section="impostazioni" className="workspace-switch">
+          <span className="workspace-icon">
+            <Building2 size={18} />
+          </span>
+          <span>
+            <strong>{office.settings.name}</strong>
+            <small>Spazio di lavoro</small>
+          </span>
+          <ChevronDown size={15} />
+        </OfficeLink>
+        <div className="nav-caption">IL TUO SPAZIO</div>
+        <nav aria-label="Navigazione principale">
+          {nav.map(({ section: s, icon: Icon, label }) => (
+            <OfficeLink
+              key={s}
+              demo={demo}
+              section={s}
+              className={`nav-item ${s === section ? "active" : ""}`}
+            >
+              <Icon size={19} />
+              <span>{label}</span>
+              {s === "impiegate" && <span className="nav-count">4</span>}
+              {s === "email" && office.items.email.length > 0 && (
+                <span className="nav-count">{office.items.email.length}</span>
+              )}
+            </OfficeLink>
+          ))}
+        </nav>
+        <div className="side-bottom">
+          <OfficeLink
+            demo={demo}
+            section="collegamenti"
+            className={`nav-item ${section === "collegamenti" ? "active" : ""}`}
+          >
+            <Plug size={19} />
+            <span>Collegamenti</span>
+          </OfficeLink>
+          <OfficeLink
+            demo={demo}
+            section="impostazioni"
+            className={`nav-item ${section === "impostazioni" ? "active" : ""}`}
+          >
+            <Settings2 size={19} />
+            <span>Impostazioni</span>
+          </OfficeLink>
+          <div className="side-help">
+            <span className="mini-spark">
+              <Sparkles size={18} />
+            </span>
+            <strong>Il tuo nuovo modo di lavorare</strong>
+            <p>Tu decidi. Le tue impiegate ti aiutano a fare il resto.</p>
+            <button onClick={() => setGuide(true)}>
+              Come funziona <ArrowUpRight size={14} />
+            </button>
+          </div>
+          <div className="user-block">
+            <div className="user-avatar">
+              {(office.settings.owner_name || email || "SV").slice(0, 2).toUpperCase()}
+            </div>
+            <span>
+              <strong>{office.settings.owner_name || "Il tuo account"}</strong>
+              <small>{demo ? "Ufficio dimostrativo" : "Ufficio personale"}</small>
+            </span>
+            {demo ? (
+              <Link to="/auth" aria-label="Accedi al tuo ufficio">
+                <ArrowRight size={17} />
+              </Link>
+            ) : (
+              <button className="icon-button" aria-label="Esci dal tuo ufficio" onClick={logout}>
+                <LogOut size={17} />
+              </button>
+            )}
+          </div>
+        </div>
+      </aside>
+      {menu && (
+        <button
+          className="menu-backdrop"
+          aria-label="Chiudi navigazione"
+          onClick={() => setMenu(false)}
+        />
+      )}
+      <div className="main-wrap">
+        <header className="topbar">
+          <div className="breadcrumb">
+            <button
+              className="icon-button mobile-only"
+              aria-label="Apri menu"
+              onClick={() => setMenu(true)}
+            >
+              <Menu size={22} />
+            </button>
+            <span>Il mio ufficio</span>
+            <ChevronRight size={13} />
+            <strong>{titles[section]}</strong>
+          </div>
+          <div className="top-actions">
+            <span className="prototype-label">
+              <span />
+              Prototipo
+            </span>
+            <button
+              className="icon-button"
+              aria-label="Apri promemoria"
+              onClick={() =>
+                setNotice(
+                  alerts.length
+                    ? `${alerts.length} segnalazioni attive: ${alerts[0]!.title}.`
+                    : "Non ci sono promemoria urgenti.",
+                )
+              }
+            >
+              <Bell size={19} />
+              {alerts.length > 0 && <i />}
+            </button>
+            <div className="top-avatar">
+              {(office.settings.owner_name || "SV").slice(0, 2).toUpperCase()}
+            </div>
+          </div>
+        </header>
+        <main className="office-main">
+          {demo && (
+            <div className="demo-banner">
+              <span>
+                <span className="demo-dot" />
+                Stai esplorando un ufficio di esempio. Nessun dato reale è collegato.
+              </span>
+              <Link
+                to={email ? "/ufficio/$section" : "/auth"}
+                params={email ? { section: "panoramica" } : {}}
+              >
+                {" "}
+                {email ? "Apri il tuo ufficio" : "Accedi al tuo ufficio"} <ArrowRight size={14} />
+              </Link>
+            </div>
+          )}
+          <div className="page-heading">
+            <div>
+              {section === "panoramica" && (
+                <p className="date-eyebrow">
+                  {demo
+                    ? "MARTEDÌ 15 DICEMBRE 2026"
+                    : new Date()
+                        .toLocaleDateString("it-IT", {
+                          weekday: "long",
+                          day: "numeric",
+                          month: "long",
+                          year: "numeric",
+                        })
+                        .toUpperCase()}
+                </p>
+              )}
+              <h1>
+                {section === "panoramica"
+                  ? `Buongiorno${office.settings.owner_name ? ", " + office.settings.owner_name : ""}`
+                  : titles[section]}
+                {section === "panoramica" && <span className="greeting-dot">.</span>}
+              </h1>
+              <p>{subtitles[section]}</p>
+            </div>
+            <div className="heading-action">
+              {section === "panoramica" ? (
+                <div className="heading-action-group">
+                  <button className="button" onClick={() => setConfigOpen(true)}>
+                    <Ruler size={17} />
+                    Configuratore
+                  </button>
+                  <button className="button primary" onClick={() => newItem("lavori")}>
+                    <Plus size={17} />
+                    Nuovo preventivo
+                  </button>
+                </div>
+              ) : isKind(section) ? (
+                <div className="heading-action-group">
+                  {section === "lavori" && (
+                    <button className="button" onClick={() => setConfigOpen(true)}>
+                      <Ruler size={17} />
+                      Configuratore serramenti
+                    </button>
+                  )}
+                  <button className="button primary" onClick={() => newItem(section)}>
+                    <Plus size={17} />
+                    {section === "clienti"
+                      ? "Nuovo cliente"
+                      : section === "lavori"
+                        ? "Nuovo preventivo"
+                        : section === "agenda"
+                          ? "Nuovo appuntamento"
+                          : section === "fatture"
+                            ? "Nuova fattura"
+                            : section === "email"
+                              ? "Nuova bozza"
+                              : "Nuova voce"}
+                  </button>
+                </div>
+              ) : section === "impiegate" ? (
+                <span className="team-status">
+                  <span />4 impiegate disponibili
+                </span>
+              ) : null}
+            </div>
+          </div>
+          {notice && (
+            <div
+              className={`notice${notice.tone === "error" ? " notice-error" : ""}`}
+              role={notice.tone === "error" ? "alert" : "status"}
+            >
+              {notice.tone === "error" ? <AlertTriangle size={17} /> : <Check size={17} />}
+              <span>{notice.text}</span>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Chiudi avviso"
+                onClick={() => setNotice("")}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
+          {storageWarning && (
+            <div className="notice notice-error" role="alert">
+              <AlertTriangle size={17} />
+              <span>{storageWarning}</span>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Chiudi avviso archivio locale"
+                onClick={() => setStorageWarning(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
+          {section === "panoramica" && (
+            <>
+              <div className="kpi-grid">
+                {[
+                  {
+                    label: "Lavori in corso",
+                    value: office.summary.jobs,
+                    icon: FileText,
+                    sub: "Dai preventivi alla posa",
+                    s: "lavori",
+                  },
+                  {
+                    label: "Preventivi da seguire",
+                    value: office.summary.quotes,
+                    icon: Clock3,
+                    sub: "In preparazione o inviati",
+                    s: "lavori",
+                  },
+                  {
+                    label: "Da incassare",
+                    value: money(office.summary.receivables),
+                    icon: Wallet,
+                    sub: office.summary.overdue
+                      ? `${office.summary.overdue} fatture scadute`
+                      : "Nessuna fattura scaduta",
+                    s: "fatture",
+                  },
+                  {
+                    label: "Appuntamenti oggi",
+                    value: office.summary.today,
+                    icon: CalendarDays,
+                    sub: "La tua giornata, organizzata",
+                    s: "agenda",
+                  },
+                ].map(({ label, value, icon: Icon, sub, s }) => (
+                  <OfficeLink key={label} demo={demo} section={s as Section} className="kpi-card">
+                    <div className="kpi-top">
+                      <span>{label}</span>
+                      <Icon size={18} />
+                    </div>
+                    <strong>{value}</strong>
+                    <div
+                      className={`kpi-bottom ${label === "Da incassare" && office.summary.overdue ? "warning-text" : ""}`}
+                    >
+                      <span>{sub}</span>
+                      <ArrowUpRight size={15} />
+                    </div>
+                  </OfficeLink>
+                ))}
+              </div>
+              <section className="assistant-section">
+                <div className="section-heading">
+                  <div>
+                    <h2>
+                      La tua squadra virtuale <span className="tiny-ai">AI</span>
+                    </h2>
+                    <p>Ognuna con le sue competenze. Tutte al tuo fianco.</p>
+                  </div>
+                  <OfficeLink demo={demo} section="impiegate" className="text-link">
+                    Gestisci impiegate <ArrowRight size={15} />
+                  </OfficeLink>
+                </div>
+                <div className="assistant-grid">
+                  {assistants.map((a) => (
+                    <AssistantCard
+                      key={a.id}
+                      assistant={a}
+                      onChat={() => chat(a.id)}
+                      onSkill={() => setSkillId(a.id)}
+                    />
+                  ))}
+                </div>
+                <div className="safety-note">
+                  <ShieldCheck size={15} />
+                  <span>
+                    Le tue impiegate preparano. Tu controlli e confermi. Nessuna azione senza il tuo
+                    consenso.
+                  </span>
+                </div>
+              </section>
+              <div className="dashboard-columns">
+                <section className="panel agenda-panel">
+                  <div className="panel-heading">
+                    <h2>
+                      <CalendarDays size={18} />
+                      La tua giornata
+                    </h2>
+                    <OfficeLink demo={demo} section="agenda" className="text-link">
+                      Apri agenda <ArrowUpRight size={15} />
+                    </OfficeLink>
+                  </div>
+                  <div className="day-line">
+                    <strong>{demo ? "Agenda dimostrativa" : "Oggi"}</strong>
+                    <span>{daily.length} appuntamenti</span>
+                  </div>
+                  {daily.length ? (
+                    daily.slice(0, 4).map((a, i) => (
+                      <button className="agenda-row" key={a.id} onClick={() => edit(a)}>
+                        <div className="time-column">
+                          <strong>{a.time}</strong>
+                          <span>{a.status}</span>
+                        </div>
+                        <div
+                          className={`event-line ${i === 1 ? "blue-line" : i === 2 ? "peach-line" : ""}`}
+                        />
+                        <div className="event-content">
+                          <strong>{a.title}</strong>
+                          <span>
+                            {a.detail}
+                            {a.location ? " · " + a.location : ""}
+                          </span>
+                        </div>
+                        <Badge text={a.category} />
+                      </button>
+                    ))
+                  ) : (
+                    <div className="empty-small">
+                      <CalendarDays size={26} />
+                      <p>La tua giornata è libera.</p>
+                      <button className="text-link" onClick={() => newItem("agenda")}>
+                        Aggiungi un appuntamento <Plus size={14} />
+                      </button>
+                    </div>
+                  )}
+                  <button className="panel-bottom-link" onClick={() => newItem("agenda")}>
+                    <Plus size={16} />
+                    Aggiungi appuntamento
+                  </button>
+                </section>
+                <section className="panel attention-panel">
+                  <div className="panel-heading">
+                    <h2>
+                      <Clock3 size={18} />
+                      Centro notifiche &amp; segnalazioni
+                    </h2>
+                    <span className="count-pill">{alerts.length}</span>
+                  </div>
+                  {alerts.length > 0 ? (
+                    alerts.slice(0, 4).map((alert) => {
+                      const owner = assistants.find((a) => a.id === alert.assistantId);
+                      return (
+                        <div className="attention-item" key={alert.id}>
+                          <span
+                            className={`attention-icon ${alert.severity === "high" ? "peach" : "blue"}`}
+                          >
+                            {alert.assistantId === "elena" ? (
+                              <Wallet size={19} />
+                            ) : alert.assistantId === "marta" ? (
+                              <Ruler size={19} />
+                            ) : (
+                              <FileText size={19} />
+                            )}
+                          </span>
+                          <div>
+                            <strong>
+                              {owner?.name}: {alert.title}
+                            </strong>
+                            <p>{alert.description}</p>
+                            {alert.draft ? (
+                              <button className="text-link" onClick={() => edit(alert.draft!)}>
+                                {alert.actionLabel} <ArrowRight size={14} />
+                              </button>
+                            ) : alert.chatPrompt ? (
+                              <button
+                                className="text-link"
+                                onClick={() => chat(alert.assistantId, alert.chatPrompt!)}
+                              >
+                                {alert.actionLabel} <ArrowRight size={14} />
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div className="attention-item">
+                      <span className="attention-icon blue">
+                        <CheckCheck size={19} />
+                      </span>
+                      <div>
+                        <strong>Tutto sotto controllo</strong>
+                        <p>Nessuna scadenza urgente o rilievo scoperto al momento.</p>
+                      </div>
+                    </div>
+                  )}
+                  <div className="attention-footer">
+                    <CheckCheck size={16} />
+                    <span>Una cosa alla volta, senza dimenticare nulla.</span>
+                  </div>
+                </section>
+              </div>
+              <section className="panel jobs-panel">
+                <div className="panel-heading">
+                  <h2>Gli ultimi lavori</h2>
+                  <OfficeLink demo={demo} section="lavori" className="text-link">
+                    Tutti i lavori <ArrowRight size={15} />
+                  </OfficeLink>
+                </div>
+                <EntryTable
+                  entries={office.items.lavori.slice(0, 4)}
+                  kind="lavori"
+                  onEdit={edit}
+                  onPrintJob={printJob}
+                />
+              </section>
+              <section className="ask-banner">
+                <div className="ask-symbol">
+                  <Sparkles size={24} />
+                </div>
+                <div className="ask-intro">
+                  <h2>Cosa possiamo fare per te?</h2>
+                  <p>Scrivi come parleresti a un’impiegata del tuo ufficio.</p>
+                </div>
+                <form onSubmit={goChat}>
+                  <input
+                    aria-label="Chiedi alla tua squadra"
+                    placeholder="Es. prepara un preventivo per Rossi…"
+                    value={request}
+                    onChange={(e) => setRequest(e.target.value)}
+                  />
+                  <button
+                    className="icon-button"
+                    aria-label="Chiedi a Sofia"
+                    disabled={!request.trim()}
+                  >
+                    <ArrowRight size={20} />
+                  </button>
+                </form>
+              </section>
+              <div className="connection-strip">
+                <span>
+                  <Plug size={16} />
+                  Il tuo ufficio, connesso ai tuoi strumenti.
+                </span>
+                <div>
+                  <span>
+                    <Mail size={14} />
+                    Gmail
+                  </span>
+                  <span>
+                    <CalendarDays size={14} />
+                    Google Calendar
+                  </span>
+                  <OfficeLink demo={demo} section="collegamenti" className="text-link">
+                    Configura <ArrowRight size={14} />
+                  </OfficeLink>
+                </div>
+              </div>
+            </>
+          )}
+          {isKind(section) && (
+            <>
+              <div className="list-toolbar">
+                <form
+                  className="search-field"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const form = new FormData(e.currentTarget);
+                    onSearch(String(form.get("q") ?? ""));
+                  }}
+                >
+                  <Search size={18} />
+                  <input
+                    name="q"
+                    aria-label={`Cerca in ${titles[section]}`}
+                    key={q}
+                    defaultValue={q}
+                    placeholder={`Cerca in ${titles[section].toLowerCase()}…`}
+                  />
+                  <button className="text-link">Cerca</button>
+                </form>
+                <span>
+                  {demo ? office.items[section].length : data.total}{" "}
+                  {section === "clienti" ? "clienti" : "elementi"}
+                </span>
+              </div>
+              {section === "fatture" && (
+                <div className="fiscal-notice">
+                  <ShieldCheck size={17} />
+                  Registrazioni interne: questi documenti non sono fatture elettroniche e non
+                  sostituiscono l’invio SDI.
+                </div>
+              )}
+              {section === "email" && (
+                <div className="fiscal-notice">
+                  <Mail size={17} />
+                  Queste sono bozze interne. Nessuna email viene inviata automaticamente.
+                </div>
+              )}
+              <section className="panel list-panel">
+                <EntryTable
+                  entries={
+                    demo
+                      ? office.items[section].filter((e) => matchesEntryQuery(e, q))
+                      : office.items[section]
+                  }
+                  kind={section}
+                  onEdit={edit}
+                  onOpenDossier={
+                    section === "clienti" ? (c: Entry) => setDossierClient(c) : undefined
+                  }
+                  onPrintJob={section === "lavori" ? printJob : undefined}
+                />
+              </section>
+              {!demo && (
+                <div className="pagination">
+                  <button className="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+                    <ChevronLeft size={16} />
+                    Precedente
+                  </button>
+                  <span>Pagina {page}</span>
+                  <button
+                    className="button"
+                    disabled={page * 30 >= data.total}
+                    onClick={() => onPage(page + 1)}
+                  >
+                    Successiva
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          {section === "impiegate" && (
+            <>
+              <div className="assistant-grid full-team">
+                {assistants.map((a) => (
+                  <AssistantCard
+                    key={a.id}
+                    assistant={a}
+                    onChat={() => chat(a.id)}
+                    onSkill={() => setSkillId(a.id)}
+                    expanded
+                  />
+                ))}
+              </div>
+              <TeamCollaborationHub
+                handoffs={extensions.handoffs}
+                onOpenChat={(target, prompt) => chat(target, prompt)}
+                onAddHandoff={(h) => {
+                  updateExtensions((prev) => ({ ...prev, handoffs: [h, ...prev.handoffs] }), {
+                    actor: `${h.from} -> ${h.to}`,
+                    action: "Passaggio incarico tra colleghe",
+                    detail: h.title,
+                  });
+                  setNotice(`Passaggio di consegne inviato a ${h.to}.`);
+                }}
+                onCycleStatus={(id) =>
+                  updateExtensions((prev) => ({
+                    ...prev,
+                    handoffs: prev.handoffs.map((h) =>
+                      h.id === id
+                        ? {
+                            ...h,
+                            status:
+                              h.status === "Da prendere in carico"
+                                ? "In lavorazione"
+                                : h.status === "In lavorazione"
+                                  ? "Completato"
+                                  : "Da prendere in carico",
+                          }
+                        : h,
+                    ),
+                  }))
+                }
+              />
+              <section className="skill-explainer panel">
+                <Code2 size={26} />
+                <div>
+                  <h2>Le competenze si costruiscono, istruzione dopo istruzione.</h2>
+                  <p>
+                    Ogni impiegata ha il proprio file skill.md. Puoi adattare linguaggio, compiti e
+                    competenze alla tua attività. I nomi e i ruoli iniziali sono proposte
+                    personalizzabili; le istruzioni di sicurezza restano sempre attive.
+                  </p>
+                </div>
+              </section>
+              <div className="safety-note">
+                <ShieldCheck size={17} />
+                Le istruzioni personalizzate non consentono invii o modifiche automatiche.
+              </div>
+            </>
+          )}
+          {section === "operazioni" && (
+            <OperationsSection
+              office={office}
+              extensions={extensions}
+              today={today}
+              onUpdateExtensions={updateExtensions}
+              onReviewEntry={edit}
+              onPrintJob={printJob}
+              onOpenConfigurator={() => setConfigOpen(true)}
+            />
+          )}
+          {section === "controllo" && (
+            <ControlSection
+              office={office}
+              extensions={extensions}
+              today={today}
+              onUpdateExtensions={updateExtensions}
+              onNotice={setNotice}
+              onRestoreBackup={restoreBackup}
+            />
+          )}
+          {section === "collegamenti" && <Connections demo={demo} onExplain={setNotice} />}
+          {section === "impostazioni" && (
+            <SettingsForm
+              key={`${office.settings.name}:${office.settings.sector}:${office.settings.owner_name}:${office.settings.email}:${office.settings.phone}`}
+              settings={office.settings}
+              pending={settingsSaving.isPending}
+              onSave={(s) => {
+                if (demo) {
+                  setLocal((old) => ({ ...old, settings: s }));
+                  setNotice(
+                    "Ufficio dimostrativo personalizzato. Accedi per salvare definitivamente.",
+                  );
+                } else settingsSaving.mutate({ data: s });
+              }}
+            />
+          )}
+          <footer className="office-footer">
+            <span>Un ufficio più semplice. Un lavoro fatto meglio.</span>
+            <span>
+              <ShieldCheck size={13} />
+              {demo ? "Demo · dati di esempio" : "Dati privati · Lovable Cloud"}
+            </span>
+          </footer>
+        </main>
+      </div>
+      {editor && (
+        <Modal
+          title={
+            confirm ? "Conferma il salvataggio" : editor.id ? "Modifica scheda" : "Nuova scheda"
+          }
+          onClose={() => {
+            if (!saving.isPending) setEditor(null);
+          }}
+        >
+          <div className="modal-title">
+            <div>
+              <span className="eyebrow">{titles[editor.kind]}</span>
+              <h2>
+                {confirm
+                  ? "Controlla e conferma"
+                  : editor.id
+                    ? "Modifica scheda"
+                    : `Aggiungi ${editor.kind === "clienti" ? "un cliente" : editor.kind === "agenda" ? "un appuntamento" : "una scheda"}`}
+              </h2>
+            </div>
+          </div>
+          {confirm ? (
+            <>
+              <div className="confirmation-summary">
+                <ShieldCheck size={24} />
+                <h3>{editor.title}</h3>
+                <p>{editor.detail}</p>
+                {["lavori", "fatture", "listino"].includes(editor.kind) && (
+                  <strong>{money(editor.amount)}</strong>
+                )}
+                {editor.date && (
+                  <p>
+                    {dateLabel(editor.date)} {editor.kind === "agenda" ? editor.time : ""}
+                  </p>
+                )}
+                <p>{editor.status}</p>
+                <p className="preserve-lines">{editor.notes}</p>
+              </div>
+              <p className="muted">
+                {editor.kind === "email"
+                  ? "Salverai una bozza interna. Nessuna email verrà inviata."
+                  : "Questa operazione modifica soltanto il tuo ufficio."}
+              </p>
+              <div className="modal-actions">
+                <button
+                  className="button"
+                  disabled={saving.isPending}
+                  onClick={() => setConfirm(false)}
+                >
+                  Torna a modificare
+                </button>
+                <button className="button primary" disabled={saving.isPending} onClick={submitSave}>
+                  <Check size={16} />
+                  {saving.isPending ? "Salvataggio…" : "Conferma e salva"}
+                </button>
+              </div>
+            </>
+          ) : (
+            <EntryForm
+              entry={editor}
+              onChange={setEditor}
+              onReview={() => setConfirm(true)}
+              onDelete={editor.id ? () => setRemove({ ...editor, id: editor.id! }) : undefined}
+              demo={demo}
+            />
+          )}
+        </Modal>
+      )}
+      {remove && (
+        <Modal title="Elimina scheda" onClose={() => setRemove(null)}>
+          <h2>Eliminare questa scheda?</h2>
+          <p>
+            «{remove.title}» verrà eliminata dal tuo ufficio. L’operazione non può essere annullata.
+          </p>
+          <div className="modal-actions">
+            <button className="button" onClick={() => setRemove(null)}>
+              Annulla
+            </button>
+            <button className="button danger" disabled={deleting.isPending} onClick={handleDelete}>
+              Elimina definitivamente
+            </button>
+          </div>
+        </Modal>
+      )}
+      {skillId && (
+        <SkillEditor
+          id={skillId}
+          skill={
+            office.skills.find((s) => s.assistant_id === skillId)?.content ??
+            assistants.find((a) => a.id === skillId)?.skill ??
+            ""
+          }
+          pending={skillSaving.isPending}
+          onClose={() => setSkillId(null)}
+          onSave={(content) => {
+            if (demo) {
+              setLocal((old) => ({
+                ...old,
+                skills: [
+                  ...old.skills.filter((s) => s.assistant_id !== skillId),
+                  { assistant_id: skillId, content },
+                ],
+              }));
+              setSkillId(null);
+              setNotice("Istruzioni modificate nella demo. Accedi per conservarle.");
+            } else skillSaving.mutate({ data: { assistantId: skillId, content } });
+          }}
+        />
+      )}
+      {chatId && (
+        <Chat
+          id={chatId}
+          demo={demo}
+          prefill={chatPrefill}
+          handoffs={extensions.handoffs}
+          onClose={() => setChatId(null)}
+          onDraft={(draft) => {
+            setChatId(null);
+            edit(draft);
+          }}
+          onHandoff={(suggestion, message) => confirmHandoff(chatId, suggestion, message, false)}
+          onHandoffAndChat={(suggestion, message) =>
+            confirmHandoff(chatId, suggestion, message, true)
+          }
+        />
+      )}
+      {configOpen && (
+        <ConfiguratorModal
+          clients={office.items.clienti}
+          priceItems={office.items.listino}
+          today={today}
+          onClose={() => setConfigOpen(false)}
+          onApply={(draft) => {
+            setConfigOpen(false);
+            edit(draft);
+          }}
+        />
+      )}
+      {dossierClient && (
+        <ClientDossierModal
+          client={dossierClient}
+          office={office}
+          extensions={extensions}
+          today={today}
+          onClose={() => setDossierClient(null)}
+          onEditEntry={(draft) => {
+            setDossierClient(null);
+            edit(draft);
+          }}
+        />
+      )}
+      {guide && (
+        <Modal title="Come funziona Ufficio" onClose={() => setGuide(false)}>
+          <Sparkles className="guide-icon" size={32} />
+          <h2>Tu decidi. La squadra ti affianca.</h2>
+          <div className="guide-steps">
+            <p>
+              <b>01 · Scegli un’impiegata</b>Ogni specializzazione ha istruzioni diverse.
+            </p>
+            <p>
+              <b>02 · Spiega cosa ti serve</b>L’AI risponde e, quando possibile, prepara una
+              proposta.
+            </p>
+            <p>
+              <b>03 · Controlla e conferma</b>Rivedi ogni dato prima di salvarlo. Nessuna email
+              parte da sola.
+            </p>
+          </div>
+          <p className="muted">
+            La demo mostra esempi inventati. Accedendo trovi un archivio personale vuoto e protetto,
+            da riempire con i tuoi dati.
+          </p>
+          <button className="button primary" onClick={() => setGuide(false)}>
+            Ho capito
+          </button>
+        </Modal>
+      )}
+    </div>
+  );
+}
+function AssistantCard({
+  assistant: a,
+  onChat,
+  onSkill,
+  expanded = false,
+}: {
+  assistant: (typeof assistants)[number];
+  onChat: () => void;
+  onSkill: () => void;
+  expanded?: boolean;
+}) {
+  const Icon =
+    a.icon === "calendar"
+      ? CalendarDays
+      : a.icon === "file"
+        ? FileText
+        : a.icon === "wallet"
+          ? Wallet
+          : Ruler;
+  return (
+    <article className={`assistant-card ${a.color}`}>
+      <div className="assistant-top">
+        <span className="assistant-avatar">
+          {a.initials}
+          <i />
+        </span>
+        <span className="role-icon">
+          <Icon size={18} />
+        </span>
+      </div>
+      <h3>
+        {a.name}
+        <span className="ai-label">AI</span>
+      </h3>
+      <div className="assistant-role">{a.role}</div>
+      <p>{a.description}</p>
+      {expanded && (
+        <div className="skill-tags">
+          {a.tags.map((t) => (
+            <span key={t}>{t}</span>
+          ))}
+        </div>
+      )}
+      <div className="assistant-controls">
+        <button onClick={onChat}>
+          <MessageSquare size={15} />
+          Parla con {a.name}
+          <ArrowUpRight size={14} />
+        </button>
+        <button
+          className="skill-button"
+          aria-label={`Istruzioni di ${a.name}`}
+          title="Modifica skill.md"
+          onClick={onSkill}
+        >
+          <Code2 size={16} />
+        </button>
+      </div>
+    </article>
+  );
+}
+function EntryTable({
+  entries,
+  kind,
+  onEdit,
+  onOpenDossier,
+  onPrintJob,
+}: {
+  entries: Entry[];
+  kind: Kind;
+  onEdit: (e: Entry) => void;
+  onOpenDossier?: ((client: Entry) => void) | undefined;
+  onPrintJob?: ((job: Entry) => void) | undefined;
+}) {
+  if (!entries.length)
+    return (
+      <div className="empty-state">
+        <BriefcaseBusiness size={32} />
+        <h3>Qui inizia il tuo lavoro.</h3>
+        <p>Nessuna scheda trovata. Aggiungi la prima con il pulsante in alto.</p>
+      </div>
+    );
+  return (
+    <div className="table-scroll">
+      <table className="office-table">
+        <thead>
+          <tr>
+            <th>
+              {kind === "clienti"
+                ? "Cliente"
+                : kind === "email"
+                  ? "Oggetto"
+                  : kind === "listino"
+                    ? "Prodotto"
+                    : "Descrizione"}
+            </th>
+            <th>
+              {kind === "clienti"
+                ? "Indirizzo"
+                : kind === "email"
+                  ? "Destinatario"
+                  : kind === "listino"
+                    ? "Fornitore"
+                    : "Cliente"}
+            </th>
+            <th>
+              {kind === "clienti"
+                ? "Recapiti"
+                : kind === "agenda"
+                  ? "Data e ora"
+                  : kind === "email"
+                    ? "Tipo"
+                    : "Importo"}
+            </th>
+            <th>{kind === "listino" ? "Categoria" : "Stato"}</th>
+            <th>
+              <span className="sr-only">Azioni</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((e) => (
+            <tr key={e.id}>
+              <td>
+                <button className="record-title" onClick={() => onEdit(e)}>
+                  {kind === "lavori" && (
+                    <span
+                      className={`record-icon ${e.category === "Box doccia" ? "blue" : e.category === "Parapetti" ? "peach" : "sage"}`}
+                    >
+                      <Building2 size={17} />
+                    </span>
+                  )}
+                  <span>
+                    <strong>{e.title}</strong>
+                    {kind === "lavori" && <small>{e.category}</small>}
+                  </span>
+                </button>
+              </td>
+              <td>{e.detail || "—"}</td>
+              <td className="amount-cell">
+                {kind === "clienti" ? (
+                  <div className="contact-links">
+                    {e.phone && (
+                      <a href={`tel:${e.phone}`}>
+                        <Phone size={13} />
+                        {e.phone}
+                      </a>
+                    )}
+                    {e.email && <a href={`mailto:${e.email}`}>{e.email}</a>}
+                    {!e.phone && !e.email ? "—" : null}
+                  </div>
+                ) : kind === "agenda" ? (
+                  `${dateLabel(e.date)} · ${e.time}`
+                ) : kind === "email" ? (
+                  "Bozza interna"
+                ) : (
+                  money(e.amount)
+                )}
+              </td>
+              <td>
+                <Badge
+                  text={
+                    kind === "listino"
+                      ? e.category
+                      : kind === "fatture" &&
+                          e.status !== "Pagata" &&
+                          e.date &&
+                          e.date < new Date().toISOString().slice(0, 10)
+                        ? "Scaduta"
+                        : e.status
+                  }
+                />
+              </td>
+              <td>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                  {kind === "clienti" && onOpenDossier && (
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`Apri scheda cliente ${e.title}`}
+                      title="Scheda cliente"
+                      onClick={() => onOpenDossier(e)}
+                    >
+                      <FolderKanban size={17} />
+                    </button>
+                  )}
+                  {kind === "lavori" && onPrintJob && (
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`Stampa preventivo ${e.title}`}
+                      title="Stampa preventivo PDF"
+                      onClick={() => onPrintJob(e)}
+                    >
+                      <Printer size={17} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`Apri ${e.title}`}
+                    onClick={() => onEdit(e)}
+                  >
+                    <ChevronRight size={17} />
+                  </button>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+function EntryForm({
+  entry: e,
+  onChange,
+  onReview,
+  onDelete,
+  demo,
+}: {
+  entry: EntryInput;
+  onChange: (e: EntryInput) => void;
+  onReview: () => void;
+  onDelete: (() => void) | undefined;
+  demo: boolean;
+}) {
+  const [error, setError] = useState("");
+  const set = (key: keyof EntryInput, value: string | number) => onChange({ ...e, [key]: value });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const checked = entrySchema.omit({ id: true }).safeParse(e);
+    if (!checked.success) {
+      setError(checked.error.issues[0]?.message ?? "Verifica i dati.");
+      return;
+    }
+    if (e.kind === "agenda" && !e.date) {
+      setError("Scegli la data dell’appuntamento.");
+      return;
+    }
+    onReview();
+  };
+  return (
+    <form className="office-form" onSubmit={submit}>
+      <label>
+        {e.kind === "clienti"
+          ? "Nome o ragione sociale"
+          : e.kind === "email"
+            ? "Oggetto"
+            : "Titolo / descrizione"}
+        <input required value={e.title} onChange={(v) => set("title", v.target.value)} autoFocus />
+      </label>
+      <label>
+        {e.kind === "clienti"
+          ? "Indirizzo"
+          : e.kind === "listino"
+            ? "Fornitore"
+            : e.kind === "email"
+              ? "Destinatario (email)"
+              : "Nome cliente"}
+        <input
+          type={e.kind === "email" ? "email" : "text"}
+          value={e.detail}
+          onChange={(v) => set("detail", v.target.value)}
+        />
+      </label>
+      {e.kind === "clienti" ? (
+        <div className="form-grid">
+          <label>
+            Telefono
+            <input type="tel" value={e.phone} onChange={(v) => set("phone", v.target.value)} />
+          </label>
+          <label>
+            Email
+            <input type="email" value={e.email} onChange={(v) => set("email", v.target.value)} />
+          </label>
+        </div>
+      ) : (
+        <div className="form-grid">
+          {["lavori", "listino", "fatture"].includes(e.kind) && (
+            <label>
+              {e.kind === "listino" ? "Prezzo (€)" : "Totale IVA inclusa (€)"}
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={e.amount}
+                onChange={(v) => set("amount", Number(v.target.value))}
+              />
+            </label>
+          )}
+          {e.kind !== "email" && e.kind !== "listino" && (
+            <label>
+              {e.kind === "agenda" ? "Data" : "Scadenza / consegna"}
+              <input
+                type="date"
+                required={e.kind === "agenda"}
+                value={e.date}
+                onChange={(v) => set("date", v.target.value)}
+              />
+            </label>
+          )}
+          {e.kind === "agenda" && (
+            <label>
+              Ora
+              <input
+                type="time"
+                required
+                value={e.time}
+                onChange={(v) => set("time", v.target.value)}
+              />
+            </label>
+          )}
+          {e.kind !== "email" && (
+            <label>
+              Stato
+              <select value={e.status} onChange={(v) => set("status", v.target.value)}>
+                {statusOptions[e.kind].map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {["lavori", "listino", "agenda"].includes(e.kind) && (
+            <label>
+              Categoria
+              <select value={e.category} onChange={(v) => set("category", v.target.value)}>
+                {(e.kind === "agenda"
+                  ? ["Sopralluogo", "Posa", "Consegna", "Incontro", "Altro"]
+                  : ["Serramenti", "Box doccia", "Parapetti", "Altro"]
+                ).map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
+      {e.kind === "agenda" && (
+        <label>
+          Luogo
+          <input value={e.location} onChange={(v) => set("location", v.target.value)} />
+        </label>
+      )}
+      <label>
+        {e.kind === "email" ? "Testo della bozza" : "Note e accordi"}
+        <textarea
+          rows={e.kind === "email" ? 7 : 3}
+          value={e.notes}
+          onChange={(v) => set("notes", v.target.value)}
+        />
+      </label>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      {demo && <p className="muted">Modalità demo: questa scheda non modifica dati reali.</p>}
+      {e.kind === "email" && e.detail && e.id && (
+        <a
+          className="button"
+          href={`mailto:${encodeURIComponent(e.detail)}?subject=${encodeURIComponent(e.title)}&body=${encodeURIComponent(e.notes)}`}
+        >
+          <Mail size={15} />
+          Apri nella tua app di posta
+        </a>
+      )}
+      <div className="modal-actions">
+        {onDelete && (
+          <button type="button" className="button subtle-danger" onClick={onDelete}>
+            <Trash2 size={15} />
+            Elimina
+          </button>
+        )}
+        <button className="button primary">
+          <ShieldCheck size={16} />
+          Rivedi e salva
+        </button>
+      </div>
+    </form>
+  );
+}
+function SkillEditor({
+  id,
+  skill,
+  pending,
+  onSave,
+  onClose,
+}: {
+  id: AssistantId;
+  skill: string;
+  pending: boolean;
+  onSave: (s: string) => void;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState(skill);
+  const a = assistants.find((a) => a.id === id)!;
+  return (
+    <Modal title={`Istruzioni di ${a.name}`} onClose={onClose}>
+      <span className="eyebrow">COMPETENZE PERSONALIZZATE</span>
+      <h2>Le istruzioni di {a.name}</h2>
+      <p className="muted">Un file diverso per ogni impiegata. Adattalo al tuo ufficio.</p>
+      <div className="code-toolbar">
+        <Code2 size={16} />
+        <span>{a.role.toLowerCase().replaceAll(" ", "-")}.skill.md</span>
+        <span className="draft-label">Bozza iniziale</span>
+      </div>
+      <textarea
+        className="skill-textarea"
+        aria-label={`File skill di ${a.name}`}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={13}
+      />
+      <div className="safety-note">
+        <ShieldCheck size={15} />
+        La conferma resta obbligatoria, anche con istruzioni personalizzate.
+      </div>
+      <div className="modal-actions">
+        <button className="button" onClick={() => setText(a.skill)}>
+          Ripristina proposta
+        </button>
+        <button
+          className="button primary"
+          disabled={pending || text.trim().length < 30}
+          onClick={() => onSave(text)}
+        >
+          <Check size={16} />
+          {pending ? "Salvataggio…" : "Salva istruzioni"}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+function Chat({
+  id,
+  demo,
+  prefill,
+  handoffs,
+  onClose,
+  onDraft,
+  onHandoff,
+  onHandoffAndChat,
+}: {
+  id: AssistantId;
+  demo: boolean;
+  prefill: string;
+  handoffs: WorkspaceExtensions["handoffs"];
+  onClose: () => void;
+  onDraft: (d: EntryInput) => void;
+  onHandoff: (suggestion: HandoffSuggestion, message: string) => void;
+  onHandoffAndChat: (suggestion: HandoffSuggestion, message: string) => void;
+}) {
+  const a = assistants.find((a) => a.id === id)!;
+  const [input, setInput] = useState(prefill);
+  const [mock, setMock] = useState<{ role: string; content: string }[]>([]);
+  const [error, setError] = useState("");
+  const [suggestion, setSuggestion] = useState<HandoffSuggestion | null>(null);
+  const [lastQuestion, setLastQuestion] = useState("");
+  const qc = useQueryClient();
+  const messagesFn = useServerFn(getMessages);
+  const askFn = useServerFn(askAssistant);
+  const messages = useQuery({
+    queryKey: ["office-chat", id],
+    queryFn: () => messagesFn({ data: { assistantId: id } }),
+    enabled: !demo,
+  });
+  const ask = useMutation({
+    mutationFn: askFn,
+    onSuccess: (answer) => {
+      if (answer.error) {
+        setError(answer.error);
+        qc.invalidateQueries({ queryKey: ["office-chat", id] });
+        return;
+      }
+      setSuggestion(answer.handoff && answer.handoff.to !== id ? answer.handoff : null);
+      setInput("");
+      qc.invalidateQueries({ queryKey: ["office-chat", id] });
+    },
+    onError: () => {
+      setError(
+        "La risposta non è arrivata. Il messaggio resta nella conversazione: puoi riprovare.",
+      );
+      qc.invalidateQueries({ queryKey: ["office-chat", id] });
+    },
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text) return;
+    setError("");
+    setSuggestion(null);
+    setLastQuestion(text);
+    if (demo) {
+      setMock((old) => [
+        ...old,
+        { role: "user", content: text },
+        {
+          role: "assistant",
+          content: `Esempio dimostrativo: sono ${a.name}, la tua impiegata ${a.role.toLowerCase()}. Nell’ufficio reale leggerò i tuoi archivi e ti aiuterò a preparare proposte. Qui non accedo a dati personali né a Gmail. Accedi al tuo ufficio per usare l’AI.`,
+        },
+      ]);
+      setInput("");
+    } else {
+      const handoffContext = handoffs
+        .filter((handoff) => handoff.status !== "Completato")
+        .slice(0, 12)
+        .map((handoff) => ({
+          id: handoff.id,
+          from: handoff.from,
+          to: handoff.to,
+          title: handoff.title,
+          context: handoff.context,
+          ...(handoff.relatedClient ? { relatedClient: handoff.relatedClient } : {}),
+          ...(handoff.relatedJob ? { relatedJob: handoff.relatedJob } : {}),
+          status: handoff.status,
+          createdAt: handoff.createdAt,
+        }));
+      ask.mutate({
+        data: { assistantId: id, message: text, handoffs: handoffContext },
+      });
+    }
+  };
+  return (
+    <div className="chat-backdrop" onClick={onClose}>
+      <section
+        className="chat-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Parla con ${a.name}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="chat-header">
+          <span className={`chat-avatar ${a.color}`}>{a.initials}</span>
+          <div>
+            <h2>
+              {a.name}
+              <span className="ai-label">AI</span>
+            </h2>
+            <p>{a.role}</p>
+          </div>
+          <button className="icon-button" aria-label="Chiudi conversazione" onClick={onClose}>
+            <X size={21} />
+          </button>
+        </div>
+        <div className="chat-safety">
+          <ShieldCheck size={15} />
+          Io preparo. Tu controlli e confermi.
+        </div>
+        <div className="chat-messages">
+          <div className="chat-welcome">
+            <Sparkles size={28} />
+            <h3>Come posso aiutarti?</h3>
+            <p>{a.description}</p>
+            <span>
+              {demo
+                ? "Conversazione dimostrativa"
+                : "Le risposte AI possono contenere errori: controlla sempre."}
+            </span>
+          </div>
+          {messages.isLoading && !demo && <p>Carico la conversazione…</p>}
+          {messages.isError && <p role="alert">Non riesco a caricare la conversazione.</p>}
+          {(demo ? mock : (messages.data ?? [])).map((m, i) => (
+            <div
+              className={`chat-message ${m.role === "user" ? "from-user" : "from-assistant"}`}
+              key={i}
+            >
+              <small>{m.role === "user" ? "Tu" : a.name}</small>
+              <p>{m.content}</p>
+              {"proposal" in m &&
+                Boolean(m.proposal) &&
+                (() => {
+                  const parsed = entrySchema.safeParse(m.proposal);
+                  return parsed.success ? (
+                    <button className="button" onClick={() => onDraft(parsed.data)}>
+                      <Pencil size={14} />
+                      Rivedi la proposta
+                    </button>
+                  ) : null;
+                })()}
+            </div>
+          ))}
+          {suggestion && (
+            <div className="handoff-suggestion" role="status">
+              <strong>Passaggio consigliato a {assistantLabel(suggestion.to)}</strong>
+              <p>{suggestion.reason}</p>
+              <div className="handoff-suggestion-actions">
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={() => {
+                    onHandoff(suggestion, lastQuestion);
+                    setSuggestion(null);
+                  }}
+                >
+                  <ArrowRightLeft size={14} />
+                  Crea passaggio di consegne
+                </button>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => {
+                    onHandoffAndChat(suggestion, lastQuestion);
+                    setSuggestion(null);
+                  }}
+                >
+                  <MessageSquare size={14} />
+                  Passa e apri chat di {assistantLabel(suggestion.to)}
+                </button>
+              </div>
+            </div>
+          )}
+          {ask.isPending && (
+            <div className="thinking" role="status">
+              <Sparkles size={15} />
+              {a.name} sta preparando una risposta…
+            </div>
+          )}
+          {error && (
+            <div className="form-error" role="alert">
+              {error}
+            </div>
+          )}
+        </div>
+        <form className="chat-composer" onSubmit={submit}>
+          <textarea
+            aria-label={`Messaggio per ${a.name}`}
+            placeholder={`Scrivi a ${a.name}…`}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            rows={3}
+          />
+          <div>
+            <span>{demo ? "Demo · nessuna chiamata AI" : "L’AI legge solo il tuo ufficio"}</span>
+            <button
+              className="button primary"
+              disabled={ask.isPending || !input.trim()}
+              aria-label={`Invia a ${a.name}`}
+            >
+              <Send size={17} />
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
+function Connections({ demo, onExplain }: { demo: boolean; onExplain: (s: string) => void }) {
+  return (
+    <>
+      <div className="connection-intro">
+        <ShieldCheck size={22} />
+        <div>
+          <h3>Ogni ufficio, i propri account.</h3>
+          <p>
+            Posta e calendari personali restano separati per cliente. Nessun account condiviso tra
+            gli uffici.
+          </p>
+        </div>
+      </div>
+      <div className="connections-grid">
+        {[
+          {
+            name: "Gmail",
+            sub: "Email e bozze personali",
+            icon: Mail,
+            letter: "G",
+            tone: "blue",
+            note: "Configurazione Google necessaria",
+          },
+          {
+            name: "Google Calendar",
+            sub: "Appuntamenti e disponibilità",
+            icon: CalendarDays,
+            letter: "31",
+            tone: "sage",
+            note: "Configurazione Google necessaria",
+          },
+          {
+            name: "Microsoft 365",
+            sub: "Outlook e calendario Microsoft",
+            icon: Mail,
+            letter: "M",
+            tone: "blue",
+            note: "Integrazione da attivare",
+          },
+          {
+            name: "Telefono",
+            sub: "Chiamate dai recapiti dei clienti",
+            icon: Phone,
+            letter: "",
+            tone: "peach",
+            note: "Apri il numero nella tua app Telefono",
+          },
+          {
+            name: "Apple / iCloud",
+            sub: "Posta e calendario Apple",
+            icon: CalendarDays,
+            letter: "",
+            tone: "neutral",
+            note: "Integrazione da sviluppare",
+          },
+          {
+            name: "Altri strumenti",
+            sub: "Un ufficio adatto alla tua attività",
+            icon: Plug,
+            letter: "",
+            tone: "lavender",
+            note: "Personalizzazione su richiesta",
+          },
+        ].map(({ name, sub, icon: Icon, letter, tone, note }) => (
+          <article className="panel connection-card" key={name}>
+            <div className={`service-icon ${tone}`}>{letter || <Icon size={25} />}</div>
+            <span className="service-status">
+              {name === "Telefono" ? "Link disponibili" : "Non collegato"}
+            </span>
+            <h3>{name}</h3>
+            <p>{sub}</p>
+            <small>{note}</small>
+            <button
+              className="button"
+              onClick={() =>
+                onExplain(
+                  name === "Telefono"
+                    ? "Nella scheda cliente inserisci il numero. Toccalo dall’elenco per aprire la tua app Telefono. Non leggiamo cronologia, SMS o contatti del dispositivo."
+                    : name === "Gmail" || name === "Google Calendar"
+                      ? "Il collegamento personale Google non è attivo: manca l’applicazione OAuth. Per il prototipo puoi usare archivi e bozze interne. La configurazione va completata prima dell’accesso reale a Google."
+                      : `L’accesso a ${name} non è attivo in questo prototipo. Il tuo ufficio resta indipendente dal fornitore.`,
+                )
+              }
+            >
+              {name === "Telefono" ? "Come usare il telefono" : "Dettagli configurazione"}
+              <ArrowUpRight size={15} />
+            </button>
+          </article>
+        ))}
+      </div>
+      <div className="fiscal-notice">
+        <CircleHelp size={18} />
+        {demo
+          ? "La demo non accede a servizi esterni."
+          : "L’accesso Google per entrare nell’ufficio non autorizza la lettura di Gmail o Calendar."}{" "}
+        I collegamenti esterni sono da completare.
+      </div>
+    </>
+  );
+}
+function SettingsForm({
+  settings,
+  pending,
+  onSave,
+}: {
+  settings: OfficeData["settings"];
+  pending: boolean;
+  onSave: (s: OfficeData["settings"]) => void;
+}) {
+  const [s, setS] = useState(settings);
+  return (
+    <div className="settings-layout">
+      <section className="panel settings-panel">
+        <h2>Un ufficio che ti somiglia</h2>
+        <p>Queste informazioni appartengono soltanto al tuo spazio di lavoro.</p>
+        <form
+          className="office-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSave(s);
+          }}
+        >
+          <label>
+            Nome dell’ufficio
+            <input
+              required
+              maxLength={80}
+              value={s.name}
+              onChange={(e) => setS({ ...s, name: e.target.value })}
+            />
+          </label>
+          <label>
+            Settore e attività
+            <input
+              required
+              maxLength={200}
+              value={s.sector}
+              onChange={(e) => setS({ ...s, sector: e.target.value })}
+            />
+          </label>
+          <label>
+            Il tuo nome
+            <input
+              maxLength={80}
+              value={s.owner_name}
+              onChange={(e) => setS({ ...s, owner_name: e.target.value })}
+            />
+          </label>
+          <div className="form-grid">
+            <label>
+              Email aziendale
+              <input
+                type="email"
+                maxLength={200}
+                value={s.email}
+                onChange={(e) => setS({ ...s, email: e.target.value })}
+              />
+            </label>
+            <label>
+              Telefono aziendale
+              <input
+                type="tel"
+                maxLength={60}
+                value={s.phone}
+                onChange={(e) => setS({ ...s, phone: e.target.value })}
+              />
+            </label>
+          </div>
+          <p className="muted">
+            Nome, settore e recapiti compaiono nelle stampe dei preventivi. Sono salvati nel tuo
+            spazio personale e non vengono condivisi con altri account.
+          </p>
+          <button className="button primary" disabled={pending}>
+            <Check size={16} />
+            {pending ? "Salvataggio…" : "Salva ufficio"}
+          </button>
+        </form>
+      </section>
+      <section className="panel settings-note">
+        <ShieldCheck size={26} />
+        <h3>Pronto per essere personalizzato.</h3>
+        <p>
+          Nome, settore e istruzioni delle impiegate possono cambiare da cliente a cliente. Ogni
+          account ha archivi separati.
+        </p>
+        <p>
+          Questa è una prima versione da provare: gestione di team condivisi, abbonamenti
+          commerciali e integrazioni esterne complete non sono ancora attivi.
+        </p>
+      </section>
+    </div>
+  );
+}

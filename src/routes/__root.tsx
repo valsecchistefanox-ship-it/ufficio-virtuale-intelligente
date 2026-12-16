@@ -83,13 +83,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Ufficio — Il tuo ufficio virtuale" },
-      { name: "description", content: "Il tuo ufficio con impiegate virtuali specializzate, clienti, lavori e agenda." },
+      {
+        name: "description",
+        content: "Il tuo ufficio con impiegate virtuali specializzate, clienti, lavori e agenda.",
+      },
       { name: "author", content: "Ufficio" },
       { property: "og:title", content: "Ufficio — Il tuo ufficio virtuale" },
-      { property: "og:description", content: "Il tuo ufficio con impiegate virtuali specializzate, clienti, lavori e agenda." },
+      {
+        property: "og:description",
+        content: "Il tuo ufficio con impiegate virtuali specializzate, clienti, lavori e agenda.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      
     ],
     links: [
       {
@@ -97,7 +102,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&family=Manrope:wght@400;500;600;650;700;750;800&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&family=Manrope:wght@400;500;600;650;700;750;800&display=swap",
+      },
     ],
   }),
   shellComponent: RootShell,
@@ -124,10 +132,21 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    let activeUserId: string | null = null;
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (!["SIGNED_IN", "SIGNED_OUT", "USER_UPDATED"].includes(event)) return;
+      const nextUserId = session?.user?.id ?? null;
+      if (
+        event === "SIGNED_OUT" ||
+        (activeUserId !== null && nextUserId !== null && activeUserId !== nextUserId)
+      ) {
+        // Never keep cached office data when the session ends or changes account.
+        queryClient.clear();
+      } else {
+        queryClient.invalidateQueries();
+      }
+      activeUserId = nextUserId;
       router.invalidate();
-      if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
     });
     return () => data.subscription.unsubscribe();
   }, [router, queryClient]);
