@@ -3,5 +3,5 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 
-/assets/*
-  cache-control: public, max-age=31536000, immutable
+# La cache immutabile di /assets/* è generata da Nitro dalle route rules:
+# non duplicarla qui o Cloudflare riceve due regole cache-control identiche.
