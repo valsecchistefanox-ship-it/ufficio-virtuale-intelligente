@@ -118,16 +118,35 @@ export const activitySchema = z.object({
 });
 
 export const workspaceExtensionsSchema = z.object({
-  suppliers: z.array(supplierSchema),
-  inventory: z.array(inventorySchema),
-  surveys: z.array(surveySchema),
-  installations: z.array(installationSchema),
-  documents: z.array(documentSchema),
-  afterSales: z.array(afterSalesSchema),
-  automations: z.array(automationSchema),
-  handoffs: z.array(handoffSchema),
-  activities: z.array(activitySchema),
+  suppliers: z.array(supplierSchema).default([]),
+  inventory: z.array(inventorySchema).default([]),
+  surveys: z.array(surveySchema).default([]),
+  installations: z.array(installationSchema).default([]),
+  documents: z.array(documentSchema).default([]),
+  afterSales: z.array(afterSalesSchema).default([]),
+  automations: z.array(automationSchema).default([]),
+  handoffs: z.array(handoffSchema).default([]),
+  activities: z.array(activitySchema).default([]),
 });
+
+/** Local calendar date (YYYY-MM-DD) offset from today, used for realistic demo data. */
+export function demoDate(dayOffset = 0): string {
+  const date = new Date();
+  date.setHours(12, 0, 0, 0);
+  date.setDate(date.getDate() + dayOffset);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+/** Local ISO-like timestamp for demo records, relative to today. */
+export function demoDateTime(dayOffset: number, time: string): string {
+  return `${demoDate(dayOffset)}T${time}:00`;
+}
+
+/** Short Italian date label (dd/mm) for dynamically generated demo copy. */
+export function demoShortDate(dayOffset = 0): string {
+  const [year, month, day] = demoDate(dayOffset).split("-");
+  return `${day}/${month}/${year}`;
+}
 
 export type Supplier = z.infer<typeof supplierSchema>;
 export type InventoryItem = z.infer<typeof inventorySchema>;
@@ -232,7 +251,7 @@ export function demoWorkspaceExtensions(): WorkspaceExtensions {
         id: "srv-1",
         jobTitle: "Box doccia su misura",
         clientName: "Laura Bianchi",
-        date: "2026-12-16",
+        date: demoDate(1),
         dimensions: "Nicchia 1185 × 2000 mm · fuori squadra 4 mm",
         status: "Da eseguire",
         photoRefs: "Foto bagno principale da caricare dopo sopralluogo",
@@ -242,7 +261,7 @@ export function demoWorkspaceExtensions(): WorkspaceExtensions {
         id: "srv-2",
         jobTitle: "Serramenti villa Rossi",
         clientName: "Marco Rossi",
-        date: "2026-12-08",
+        date: demoDate(-7),
         dimensions: "8 vani confermati · L 1200×1400 / PF 1600×2200",
         status: "Verificato",
         photoRefs: "8 foto vani allegate in archivio cantiere",
@@ -254,7 +273,7 @@ export function demoWorkspaceExtensions(): WorkspaceExtensions {
         id: "ins-1",
         jobTitle: "Serramenti villa Rossi",
         clientName: "Marco Rossi",
-        date: "2026-12-21",
+        date: demoDate(6),
         crew: "Squadra 1 (Marco + Davide)",
         status: "Pianificata",
         notes: "Portare schiuma bassa espansione e nastri autoespandenti.",
@@ -266,7 +285,7 @@ export function demoWorkspaceExtensions(): WorkspaceExtensions {
         title: "Distinta rilievo Villa Rossi",
         category: "Rilievo",
         relatedTo: "Marco Rossi",
-        createdAt: "2026-12-08",
+        createdAt: demoDate(-7),
         notes: "Misure verificate da Marta per 8 serramenti PVC.",
         url: "",
       },
@@ -275,7 +294,7 @@ export function demoWorkspaceExtensions(): WorkspaceExtensions {
         title: "Offerta Parapetto terrazzo",
         category: "Preventivo PDF",
         relatedTo: "Studio Arch. Colombo",
-        createdAt: "2026-12-12",
+        createdAt: demoDate(-3),
         notes: "Vetro stratificato 10+10 con profilo a pavimento.",
         url: "",
       },
@@ -288,7 +307,7 @@ export function demoWorkspaceExtensions(): WorkspaceExtensions {
         issue: "Verifica registrazione anta ribalta soggiorno post-posa",
         priority: "Normale",
         status: "Programmato",
-        openedAt: "2026-12-14",
+        openedAt: demoDate(-3),
       },
     ],
     automations: emptyWorkspaceExtensions().automations,
@@ -303,32 +322,31 @@ export function demoWorkspaceExtensions(): WorkspaceExtensions {
         relatedClient: "Laura Bianchi",
         relatedJob: "Box doccia su misura",
         status: "Da prendere in carico",
-        createdAt: "2026-12-15T09:15:00",
+        createdAt: demoDateTime(0, "09:15"),
       },
       {
         id: "hof-2",
         from: "marta",
         to: "elena",
         title: "Verifica acconto Serramenti villa Rossi",
-        context:
-          "Materiali in produzione e posa fissata al 21/12; controllare la fattura saldo in scadenza.",
+        context: `Materiali in produzione e posa fissata al ${demoShortDate(6)}; controllare la fattura saldo in scadenza.`,
         relatedClient: "Marco Rossi",
         relatedJob: "Serramenti villa Rossi",
         status: "In lavorazione",
-        createdAt: "2026-12-15T10:30:00",
+        createdAt: demoDateTime(0, "10:30"),
       },
     ] satisfies TeamHandoff[],
     activities: [
       {
         id: "act-1",
-        at: "2026-12-15T09:15:00",
+        at: demoDateTime(0, "09:15"),
         actor: "Giulia -> Marta",
         action: "Passaggio incarico",
         detail: "Richiesto rilievo misure per Box doccia su misura (Laura Bianchi).",
       },
       {
         id: "act-2",
-        at: "2026-12-15T10:30:00",
+        at: demoDateTime(0, "10:30"),
         actor: "Marta -> Elena",
         action: "Segnalazione contabile",
         detail: "Verificare scadenza saldo Serramenti villa Rossi.",
@@ -343,11 +361,19 @@ function storageKey(scopeKey: string): string {
   return `${STORAGE_PREFIX}${scopeKey}`;
 }
 
-function readScope(scopeKey: string): WorkspaceExtensions | null {
+function readRawScope(scopeKey: string): string | null {
   if (typeof window === "undefined" || !scopeKey) return null;
   try {
-    const raw = window.localStorage.getItem(storageKey(scopeKey));
-    if (!raw) return null;
+    return window.localStorage.getItem(storageKey(scopeKey));
+  } catch {
+    return null;
+  }
+}
+
+function readScope(scopeKey: string): WorkspaceExtensions | null {
+  const raw = readRawScope(scopeKey);
+  if (!raw) return null;
+  try {
     const parsed = workspaceExtensionsSchema.safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : null;
   } catch {
@@ -375,6 +401,9 @@ export function loadUserWorkspaceExtensions(
 ): WorkspaceExtensions {
   const scoped = readScope(userId);
   if (scoped) return scoped;
+  // If the current user's key exists but is corrupted, keep it untouched and
+  // do not overwrite it with a legacy copy from a possibly different session.
+  if (readRawScope(userId) !== null) return emptyWorkspaceExtensions();
 
   const candidates = Array.from(
     new Set(

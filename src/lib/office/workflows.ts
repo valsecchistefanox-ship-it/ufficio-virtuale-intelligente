@@ -216,6 +216,61 @@ export interface WindowConfigResult {
   summaryLine: string;
 }
 
+export const WINDOW_LIMITS = {
+  minWidthMm: 200,
+  maxWidthMm: 6000,
+  minHeightMm: 200,
+  maxHeightMm: 4000,
+  minQuantity: 1,
+  maxQuantity: 200,
+  maxUnitPrice: 999_999_999,
+} as const;
+
+/** Validates configurator inputs before a draft quote can be prepared. */
+export function validateWindowConfigInput(input: WindowConfigInput): string[] {
+  const errors: string[] = [];
+  if (!Number.isFinite(input.widthMm)) {
+    errors.push("Inserisci una larghezza valida in millimetri.");
+  } else if (input.widthMm < WINDOW_LIMITS.minWidthMm || input.widthMm > WINDOW_LIMITS.maxWidthMm) {
+    errors.push(
+      `La larghezza deve essere compresa tra ${WINDOW_LIMITS.minWidthMm} e ${WINDOW_LIMITS.maxWidthMm} mm.`,
+    );
+  }
+  if (!Number.isFinite(input.heightMm)) {
+    errors.push("Inserisci un’altezza valida in millimetri.");
+  } else if (
+    input.heightMm < WINDOW_LIMITS.minHeightMm ||
+    input.heightMm > WINDOW_LIMITS.maxHeightMm
+  ) {
+    errors.push(
+      `L’altezza deve essere compresa tra ${WINDOW_LIMITS.minHeightMm} e ${WINDOW_LIMITS.maxHeightMm} mm.`,
+    );
+  }
+  if (!Number.isFinite(input.quantity) || !Number.isInteger(input.quantity)) {
+    errors.push("La quantità deve essere un numero intero.");
+  } else if (
+    input.quantity < WINDOW_LIMITS.minQuantity ||
+    input.quantity > WINDOW_LIMITS.maxQuantity
+  ) {
+    errors.push(
+      `La quantità deve essere compresa tra ${WINDOW_LIMITS.minQuantity} e ${WINDOW_LIMITS.maxQuantity} pezzi.`,
+    );
+  }
+  if (input.unitPriceOverride !== undefined) {
+    if (!Number.isFinite(input.unitPriceOverride)) {
+      errors.push("Inserisci un prezzo unitario valido (0 per il calcolo automatico).");
+    } else if (input.unitPriceOverride < 0) {
+      errors.push("Il prezzo unitario personalizzato non può essere negativo.");
+    } else if (input.unitPriceOverride > WINDOW_LIMITS.maxUnitPrice) {
+      errors.push("Il prezzo unitario personalizzato è troppo alto.");
+    }
+  }
+  if (!windowProductTypes.some((product) => product.id === input.productId)) {
+    errors.push("Seleziona una tipologia di prodotto valida.");
+  }
+  return errors;
+}
+
 /** Computes dimensions, unit price, total price, and technical quote line for windows/showers/railings. */
 export function calculateWindowConfig(input: WindowConfigInput): WindowConfigResult {
   const spec = windowProductTypes.find((p) => p.id === input.productId) ?? windowProductTypes[0];

@@ -12,6 +12,8 @@ import {
   type Entry,
 } from "./model";
 import { COMPANY_PROFILE_SKILL_ID, parseCompanyProfile } from "./company-profile";
+import { HANDOFFS_SKILL_ID } from "./handoffs";
+import { isMissingColumnError, isMissingRelationError } from "./db-errors";
 export const tables = {
   clienti: "clients",
   lavori: "jobs",
@@ -22,12 +24,12 @@ export const tables = {
 } as const;
 
 /** Columns searched by the list toolbar for each section. */
-const searchableColumns: Record<Kind, readonly string[]> = {
+export const searchableColumns: Record<Kind, readonly string[]> = {
   clienti: ["name", "address", "email", "phone", "notes"],
-  lavori: ["title", "client_name", "category", "notes"],
+  lavori: ["title", "client_name", "category", "status", "notes"],
   listino: ["title", "supplier", "category", "notes"],
-  agenda: ["title", "client_name", "location", "notes"],
-  fatture: ["title", "client_name", "notes"],
+  agenda: ["title", "client_name", "category", "status", "location", "notes"],
+  fatture: ["title", "client_name", "status", "notes"],
   email: ["subject", "recipient", "body"],
 };
 
@@ -35,7 +37,7 @@ const searchableColumns: Record<Kind, readonly string[]> = {
  * Builds a safe `ilike` pattern for PostgREST `or` filters.
  * Characters that could break the filter grammar are collapsed to spaces.
  */
-function buildSearchPattern(value: string): string | null {
+export function buildSearchPattern(value: string): string | null {
   const cleaned = Array.from(value)
     .map((char) => {
       const code = char.codePointAt(0) ?? 0;
@@ -90,23 +92,35 @@ export async function readOffice(
     const rows: Entry[] = [];
     while (true) {
       const from = offset + rows.length;
-      let query = db
-        .from(tables[kind])
-        .select("*", { count: "exact" })
-        .eq("user_id", userId)
-        .order("created_at", { ascending: false })
-        .order("id")
-        .range(from, from + pageSize - 1);
-      if (filter) {
-        const pattern = buildSearchPattern(filter);
-        if (pattern) {
-          query = query.or(
-            searchableColumns[kind].map((column) => `${column}.ilike.${pattern}`).join(","),
-          );
+      const pattern = filter ? buildSearchPattern(filter) : null;
+      let columns = [...searchableColumns[kind]];
+      let response;
+      while (true) {
+        let query = db
+          .from(tables[kind])
+          .select("*", { count: "exact" })
+          .eq("user_id", userId)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, from + pageSize - 1);
+        if (pattern && columns.length > 0) {
+          query = query.or(columns.map((column) => `${column}.ilike.${pattern}`).join(","));
         }
+        response = await query;
+        if (!response.error) break;
+        if (pattern && columns.length > 0 && isMissingColumnError(response.error)) {
+          const message =
+            `${response.error.message ?? ""} ${(response.error as { details?: string }).details ?? ""}`.toLowerCase();
+          const missing = columns.filter((column) => message.includes(column.toLowerCase()));
+          const remaining = columns.filter((column) => !missing.includes(column));
+          if (missing.length > 0 && remaining.length > 0) {
+            console.warn("Office search ignoring unavailable columns", kind, missing);
+            columns = remaining;
+            continue;
+          }
+        }
+        throw response.error;
       }
-      const response = await query;
-      if (response.error) throw response.error;
       const count = response.count ?? null;
       if (section === kind) total = count ?? 0;
       const data = response.data ?? [];
@@ -156,14 +170,28 @@ export async function readOffice(
     ]);
   if (summary.error) throw summary.error;
   if (skills.error) throw skills.error;
-  if (settings.error) throw settings.error;
+  let settingsUnavailable = false;
+  if (settings.error) {
+    if (
+      isMissingRelationError(settings.error, "office_settings") ||
+      isMissingColumnError(settings.error)
+    ) {
+      settingsUnavailable = true;
+      console.warn("Office settings schema unavailable, using defaults", settings.error);
+    } else {
+      throw settings.error;
+    }
+  }
 
   const allSkills = skills.data ?? [];
   const profileRecord = allSkills.find((skill) => skill.assistant_id === COMPANY_PROFILE_SKILL_ID);
   const assistantSkills = allSkills.filter(
-    (skill) => skill.assistant_id !== COMPANY_PROFILE_SKILL_ID,
+    (skill) =>
+      skill.assistant_id !== COMPANY_PROFILE_SKILL_ID && skill.assistant_id !== HANDOFFS_SKILL_ID,
   );
-  const coreSettings = settings.data ?? { ...baseSettings, owner_name: "" };
+  const coreSettings = settingsUnavailable
+    ? { ...baseSettings, owner_name: "" }
+    : (settings.data ?? { ...baseSettings, owner_name: "" });
   return {
     items: { clienti, lavori, listino, agenda, fatture, email },
     summary: z

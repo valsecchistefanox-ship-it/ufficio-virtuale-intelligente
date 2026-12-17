@@ -1,18 +1,23 @@
 import { GatewayError } from "@lovable.dev/ai-gateway";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { executeWithFallback } from "./ai-provider.server";
+import { executeWithFallback, type AIProvider } from "./ai-provider.server";
 import { readOffice } from "./data.server";
 import { isMissingColumnError, PROPOSAL_COLUMN_HINT } from "./db-errors";
-import type { TeamHandoff } from "./collaboration";
+import { loadHandoffs } from "./handoffs.server";
 import { assistants } from "./model";
+
+export interface AnswerOfficeProviders {
+  gatewayProvider?: AIProvider;
+  offlineProvider?: AIProvider;
+}
 
 export async function answerOffice(
   db: SupabaseClient<Database>,
   userId: string,
   assistant: (typeof assistants)[number],
   message: string,
-  handoffs: TeamHandoff[] = [],
+  providers: AnswerOfficeProviders = {},
 ) {
   const office = await readOffice(db, userId, "panoramica");
   const skill =
@@ -25,7 +30,7 @@ export async function answerOffice(
     .eq("assistant_id", assistant.id)
     .order("created_at", { ascending: false })
     .order("id")
-    .limit(16);
+    .limit(6);
   if (error) throw error;
 
   const today = new Date().toISOString().slice(0, 10);
@@ -43,31 +48,60 @@ export async function answerOffice(
   if (userSaved.error) throw userSaved.error;
 
   try {
-    const { answer, provider } = await executeWithFallback({
-      assistant,
-      office,
-      skill,
-      history: (history ?? []).reverse(),
-      message,
-      today,
-      handoffs,
-    });
+    const teamHandoffs = await loadHandoffs(db, userId);
+    const { retrieveKnowledgeContext } = await import("@/lib/knowledge/service.server");
+    const knowledge = await retrieveKnowledgeContext(db, userId, assistant.id, message);
+    const { answer, provider } = await executeWithFallback(
+      {
+        assistant,
+        office,
+        skill,
+        history: (history ?? []).reverse(),
+        message,
+        today,
+        handoffs: teamHandoffs,
+        ...(knowledge.context ? { knowledgeContext: knowledge.context } : {}),
+      },
+      providers.gatewayProvider,
+      providers.offlineProvider,
+    );
+    const safeAnswer = {
+      ...answer,
+      handoff: answer.handoff && answer.handoff.to !== assistant.id ? answer.handoff : null,
+    };
 
-    const proposal: Json = answer.draft ? { ...answer.draft } : null;
+    const proposal: Json = safeAnswer.draft ? { ...safeAnswer.draft } : null;
+    let schemaWarning: string | null = null;
     const saved = await db.from("office_messages").insert([
       {
         user_id: userId,
         assistant_id: assistant.id,
         role: "assistant",
-        content: answer.reply,
+        content: safeAnswer.reply,
         proposal,
       },
     ]);
-    if (saved.error) throw saved.error;
+    if (saved.error) {
+      if (!isMissingColumnError(saved.error, "proposal")) throw saved.error;
+      console.warn("Office chat reply proposal column missing, retrying without it", saved.error);
+      const fallbackSaved = await db.from("office_messages").insert([
+        {
+          user_id: userId,
+          assistant_id: assistant.id,
+          role: "assistant",
+          content: safeAnswer.reply,
+        },
+      ]);
+      if (fallbackSaved.error) throw fallbackSaved.error;
+      schemaWarning = PROPOSAL_COLUMN_HINT;
+    }
 
     return {
-      ...answer,
+      ...safeAnswer,
       provider,
+      sources: knowledge.hits,
+      handoffs: teamHandoffs,
+      ...(schemaWarning ? { warning: schemaWarning } : {}),
       error: null,
     };
   } catch (error) {
@@ -81,7 +115,9 @@ export async function answerOffice(
       reply: "",
       draft: null,
       handoff: null,
+      handoffs: [],
       provider: "offline-assistant" as const,
+      sources: [],
       error: schemaIssue
         ? PROPOSAL_COLUMN_HINT
         : "L’impiegata non ha completato la risposta. Il tuo messaggio è ancora qui: puoi riprovare. Nessun dato aziendale è stato modificato.",

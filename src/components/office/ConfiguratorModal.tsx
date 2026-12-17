@@ -4,7 +4,9 @@ import { Modal } from "./Modal";
 import { emptyEntry, money, type Entry, type EntryInput } from "@/lib/office/model";
 import {
   calculateWindowConfig,
+  validateWindowConfigInput,
   windowProductTypes,
+  WINDOW_LIMITS,
   type WindowConfigInput,
 } from "@/lib/office/workflows";
 
@@ -16,6 +18,17 @@ interface ConfiguratorModalProps {
   onApply: (draft: EntryInput) => void;
 }
 
+function parseNumber(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return Number.NaN;
+  return Number(trimmed.replace(",", "."));
+}
+
+function parsePrice(raw: string): number {
+  // Leaving the optional override empty behaves like "0 = automatic".
+  return raw.trim() === "" ? 0 : parseNumber(raw);
+}
+
 export function ConfiguratorModal({
   clients,
   priceItems,
@@ -25,16 +38,22 @@ export function ConfiguratorModal({
 }: ConfiguratorModalProps) {
   const [clientName, setClientName] = useState(clients[0]?.title ?? "");
   const [productId, setProductId] = useState<WindowConfigInput["productId"]>("finestra-pvc");
-  const [widthMm, setWidthMm] = useState(1200);
-  const [heightMm, setHeightMm] = useState(1400);
-  const [quantity, setQuantity] = useState(1);
+  const [widthInput, setWidthInput] = useState("1200");
+  const [heightInput, setHeightInput] = useState("1400");
+  const [quantityInput, setQuantityInput] = useState("1");
   const [finish, setFinish] = useState("Bianco massa / Antracite");
   const [glass, setGlass] = useState("Doppio vetro basso emissivo Ug 1.0");
   const [includeInstall, setIncludeInstall] = useState(true);
-  const [unitPriceOverride, setUnitPriceOverride] = useState<number>(0);
+  const [priceInput, setPriceInput] = useState("0");
   const [priceItemId, setPriceItemId] = useState("");
+  const [attempted, setAttempted] = useState(false);
 
-  const result = calculateWindowConfig({
+  const widthMm = parseNumber(widthInput);
+  const heightMm = parseNumber(heightInput);
+  const quantity = parseNumber(quantityInput);
+  const customPrice = parsePrice(priceInput);
+  const overrideValue = Number.isFinite(customPrice) && customPrice > 0 ? customPrice : undefined;
+  const configInput: WindowConfigInput = {
     productId,
     widthMm,
     heightMm,
@@ -42,19 +61,31 @@ export function ConfiguratorModal({
     finish,
     glass,
     includeInstall,
-    ...(unitPriceOverride > 0 ? { unitPriceOverride } : {}),
+    ...(overrideValue !== undefined ? { unitPriceOverride: overrideValue } : {}),
+  };
+  const errors = validateWindowConfigInput({
+    ...configInput,
+    unitPriceOverride: customPrice,
+  });
+  const safeResult = calculateWindowConfig({
+    ...configInput,
+    widthMm: Number.isFinite(widthMm) ? widthMm : WINDOW_LIMITS.minWidthMm,
+    heightMm: Number.isFinite(heightMm) ? heightMm : WINDOW_LIMITS.minHeightMm,
+    quantity: Number.isFinite(quantity) ? quantity : WINDOW_LIMITS.minQuantity,
   });
 
   const handleConfirmDraft = () => {
+    setAttempted(true);
+    if (errors.length > 0) return;
     const draft: EntryInput = {
       ...emptyEntry("lavori"),
-      title: `${result.productLabel}${clientName ? ` — ${clientName}` : ""}`,
-      detail: clientName,
-      category: result.category,
-      amount: result.totalPrice,
+      title: `${safeResult.productLabel}${clientName.trim() ? ` — ${clientName.trim()}` : ""}`,
+      detail: clientName.trim(),
+      category: safeResult.category,
+      amount: safeResult.totalPrice,
       date: today,
       status: "Preventivo",
-      notes: `${result.summaryLine}\nCosto stimato materiali/posa: ${money(result.estimatedCost)}.`,
+      notes: `${safeResult.summaryLine}\nCosto stimato materiali/posa: ${money(safeResult.estimatedCost)}.`,
     };
     onApply(draft);
   };
@@ -106,7 +137,7 @@ export function ConfiguratorModal({
               onChange={(e) => {
                 const chosen = priceItems.find((p) => p.id === e.target.value);
                 setPriceItemId(e.target.value);
-                setUnitPriceOverride(chosen ? chosen.amount : 0);
+                setPriceInput(chosen ? String(chosen.amount) : "0");
               }}
             >
               <option value="">Usa tariffa base configuratore</option>
@@ -124,30 +155,33 @@ export function ConfiguratorModal({
             Larghezza (mm)
             <input
               type="number"
-              min={200}
-              max={6000}
-              value={widthMm}
-              onChange={(e) => setWidthMm(Number(e.target.value) || 200)}
+              min={WINDOW_LIMITS.minWidthMm}
+              max={WINDOW_LIMITS.maxWidthMm}
+              value={widthInput}
+              aria-invalid={errors.some((e) => e.includes("larghezza"))}
+              onChange={(e) => setWidthInput(e.target.value)}
             />
           </label>
           <label>
             Altezza (mm)
             <input
               type="number"
-              min={200}
-              max={4000}
-              value={heightMm}
-              onChange={(e) => setHeightMm(Number(e.target.value) || 200)}
+              min={WINDOW_LIMITS.minHeightMm}
+              max={WINDOW_LIMITS.maxHeightMm}
+              value={heightInput}
+              aria-invalid={errors.some((e) => e.includes("altezza"))}
+              onChange={(e) => setHeightInput(e.target.value)}
             />
           </label>
           <label>
             Quantità (pz)
             <input
               type="number"
-              min={1}
-              max={200}
-              value={quantity}
-              onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
+              min={WINDOW_LIMITS.minQuantity}
+              max={WINDOW_LIMITS.maxQuantity}
+              value={quantityInput}
+              aria-invalid={errors.some((e) => e.includes("quantità"))}
+              onChange={(e) => setQuantityInput(e.target.value)}
             />
           </label>
           <label>
@@ -155,9 +189,10 @@ export function ConfiguratorModal({
             <input
               type="number"
               min={0}
-              value={unitPriceOverride}
+              value={priceInput}
+              aria-invalid={errors.some((e) => e.includes("prezzo"))}
               onChange={(e) => {
-                setUnitPriceOverride(Number(e.target.value) || 0);
+                setPriceInput(e.target.value);
                 setPriceItemId("");
               }}
               placeholder="0 = automatico"
@@ -185,27 +220,45 @@ export function ConfiguratorModal({
           <span>Includi posa in opera standard</span>
         </label>
 
-        <div className="confirmation-summary">
+        <div className="confirmation-summary" aria-live="polite">
           <div className="config-summary-head">
             <Ruler size={18} />
             <strong>
-              {result.areaMq} mq · {result.linearMeters} ml
+              {safeResult.areaMq} mq · {safeResult.linearMeters} ml
             </strong>
           </div>
-          <p>{result.summaryLine}</p>
+          <p>{safeResult.summaryLine}</p>
           <div className="config-totals">
             <span>
-              <Calculator size={14} /> Costo stimato: {money(result.estimatedCost)}
+              <Calculator size={14} /> Costo stimato: {money(safeResult.estimatedCost)}
             </span>
-            <strong>Totale preventivo: {money(result.totalPrice)}</strong>
+            <strong>Totale preventivo: {money(safeResult.totalPrice)}</strong>
           </div>
         </div>
+
+        {attempted && errors.length > 0 && (
+          <div className="form-error" role="alert">
+            {errors.map((message) => (
+              <p key={message}>{message}</p>
+            ))}
+          </div>
+        )}
+        {errors.length > 0 && !attempted && (
+          <p className="muted" role="status">
+            Controlla i valori evidenziati per preparare la bozza.
+          </p>
+        )}
 
         <div className="modal-actions">
           <button type="button" className="button" onClick={onClose}>
             Annulla
           </button>
-          <button type="button" className="button primary" onClick={handleConfirmDraft}>
+          <button
+            type="button"
+            className="button primary"
+            disabled={errors.length > 0}
+            onClick={handleConfirmDraft}
+          >
             <Check size={16} />
             Prepara bozza preventivo
           </button>

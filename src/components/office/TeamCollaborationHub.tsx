@@ -9,9 +9,10 @@ type HandoffStatus = TeamHandoff["status"];
 
 interface TeamCollaborationHubProps {
   handoffs: WorkspaceExtensions["handoffs"];
+  error?: string;
   onOpenChat: (target: AssistantId, prompt: string) => void;
-  onAddHandoff: (handoff: Handoff) => void;
-  onCycleStatus: (id: string) => void;
+  onAddHandoff: (handoff: Handoff) => boolean | Promise<boolean>;
+  onCycleStatus: (id: string) => void | Promise<void>;
 }
 
 const statusClass: Record<HandoffStatus, string> = {
@@ -37,6 +38,7 @@ function formatCreatedAt(value: string): string {
 
 export function TeamCollaborationHub({
   handoffs,
+  error,
   onOpenChat,
   onAddHandoff,
   onCycleStatus,
@@ -48,21 +50,29 @@ export function TeamCollaborationHub({
   const [relatedClient, setRelatedClient] = useState("");
   const [relatedJob, setRelatedJob] = useState("");
   const [formError, setFormError] = useState("");
+  const [pending, setPending] = useState(false);
 
-  const createFromTemplate = (template: (typeof defaultHandoffTemplates)[number]) => {
-    onAddHandoff({
-      id: crypto.randomUUID(),
-      from: template.from,
-      to: template.to,
-      title: template.title,
-      context: template.prompt,
-      status: "Da prendere in carico",
-      createdAt: new Date().toISOString(),
-    });
+  const createFromTemplate = async (template: (typeof defaultHandoffTemplates)[number]) => {
+    if (pending) return;
+    setPending(true);
+    try {
+      await onAddHandoff({
+        id: crypto.randomUUID(),
+        from: template.from,
+        to: template.to,
+        title: template.title,
+        context: template.prompt,
+        status: "Da prendere in carico",
+        createdAt: new Date().toISOString(),
+      });
+    } finally {
+      setPending(false);
+    }
   };
 
-  const submitHandoff = (event: FormEvent<HTMLFormElement>) => {
+  const submitHandoff = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (pending) return;
     const cleanTitle = title.trim();
     const cleanContext = context.trim();
 
@@ -74,24 +84,33 @@ export function TeamCollaborationHub({
       setFormError("Descrivi il contesto del passaggio di consegne.");
       return;
     }
+    if (from === to) {
+      setFormError("Scegli una collega diversa da quella che passa l’incarico.");
+      return;
+    }
 
-    onAddHandoff({
-      id: crypto.randomUUID(),
-      from,
-      to,
-      title: cleanTitle,
-      context: cleanContext,
-      ...(relatedClient.trim() ? { relatedClient: relatedClient.trim() } : {}),
-      ...(relatedJob.trim() ? { relatedJob: relatedJob.trim() } : {}),
-      status: "Da prendere in carico",
-      createdAt: new Date().toISOString(),
-    });
-
-    setTitle("");
-    setContext("");
-    setRelatedClient("");
-    setRelatedJob("");
-    setFormError("");
+    setPending(true);
+    try {
+      const created = await onAddHandoff({
+        id: crypto.randomUUID(),
+        from,
+        to,
+        title: cleanTitle,
+        context: cleanContext,
+        ...(relatedClient.trim() ? { relatedClient: relatedClient.trim() } : {}),
+        ...(relatedJob.trim() ? { relatedJob: relatedJob.trim() } : {}),
+        status: "Da prendere in carico",
+        createdAt: new Date().toISOString(),
+      });
+      if (!created) return;
+      setTitle("");
+      setContext("");
+      setRelatedClient("");
+      setRelatedJob("");
+      setFormError("");
+    } finally {
+      setPending(false);
+    }
   };
 
   return (
@@ -107,6 +126,11 @@ export function TeamCollaborationHub({
         Passa un incarico a una collega con il contesto necessario. Ogni passaggio resta in attesa
         della tua conferma e nessuna azione viene eseguita automaticamente.
       </p>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
 
       <div
         style={{
@@ -183,7 +207,8 @@ export function TeamCollaborationHub({
                       <button
                         type="button"
                         className="button"
-                        onClick={() => onCycleStatus(handoff.id)}
+                        disabled={pending}
+                        onClick={() => void onCycleStatus(handoff.id)}
                       >
                         {handoff.status === "Completato" ? (
                           <ArrowRight size={14} />
@@ -231,7 +256,8 @@ export function TeamCollaborationHub({
                   <button
                     type="button"
                     className="text-link"
-                    onClick={() => createFromTemplate(template)}
+                    disabled={pending}
+                    onClick={() => void createFromTemplate(template)}
                   >
                     <Plus size={14} />
                     Crea passaggio
@@ -310,9 +336,9 @@ export function TeamCollaborationHub({
           </p>
         )}
         <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
-          <button type="submit" className="button primary">
+          <button type="submit" className="button primary" disabled={pending}>
             <Plus size={15} />
-            Crea passaggio
+            {pending ? "Salvataggio…" : "Crea passaggio"}
           </button>
         </div>
       </form>

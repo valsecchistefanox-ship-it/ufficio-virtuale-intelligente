@@ -3,6 +3,8 @@ export interface PrintDocumentOptions {
   target?: Document;
   /** Called when the browser cannot prepare or start the print dialog. */
   onError?: (message: string) => void;
+  /** Called once the browser has accepted the print dialog request. */
+  onSuccess?: () => void;
   /** Safety cleanup delay used when the browser never fires `afterprint`. */
   cleanupDelayMs?: number;
 }
@@ -55,6 +57,11 @@ export function printHtmlDocument(html: string, options: PrintDocumentOptions = 
         view.print();
         const host = target.defaultView;
         if (host) host.setTimeout(cleanup, options.cleanupDelayMs ?? 60_000);
+        try {
+          options.onSuccess?.();
+        } catch (callbackError) {
+          console.error("Print success callback failed", callbackError);
+        }
       } catch (error) {
         cleanup();
         const message =
@@ -65,7 +72,17 @@ export function printHtmlDocument(html: string, options: PrintDocumentOptions = 
     { once: true },
   );
 
-  frame.srcdoc = html;
-  target.body.appendChild(frame);
+  try {
+    frame.srcdoc = html;
+    target.body.appendChild(frame);
+  } catch (error) {
+    cleanup();
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Impossibile preparare la stampa in questo ambiente.";
+    options.onError?.(message);
+    return false;
+  }
   return true;
 }

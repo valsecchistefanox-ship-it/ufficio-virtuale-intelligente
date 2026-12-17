@@ -11,24 +11,14 @@ import {
   type EntryInput,
   type Kind,
 } from "./office/model";
-import { isMissingColumnError, PROPOSAL_COLUMN_HINT } from "./office/db-errors";
+import { isMissingColumnError, isMissingRelationError } from "./office/db-errors";
 import {
   COMPANY_PROFILE_SKILL_ID,
   companyProfileSchema,
   serializeCompanyProfile,
 } from "./office/company-profile";
-
-const handoffContextSchema = z.object({
-  id: z.string().min(1).max(80),
-  from: assistantSchema,
-  to: assistantSchema,
-  title: z.string().trim().min(1).max(180),
-  context: z.string().max(2000).default(""),
-  relatedClient: z.string().max(180).optional(),
-  relatedJob: z.string().max(180).optional(),
-  status: z.enum(["Da prendere in carico", "In lavorazione", "Completato"]),
-  createdAt: z.string().max(40),
-});
+import { handoffSchema } from "./office/workspace-store";
+import { quoteAssistantRequestSchema } from "./office/quote-assistant";
 
 export const getOffice = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -290,7 +280,17 @@ export const saveSettings = createServerFn({ method: "POST" })
     const { error } = await context.supabase
       .from("office_settings")
       .upsert({ ...core, user_id: context.userId });
-    if (error) throw error;
+    if (error) {
+      if (
+        isMissingRelationError(error, "office_settings") ||
+        isMissingColumnError(error, "office_settings")
+      ) {
+        throw new Error(
+          "Le impostazioni aziendali richiedono la tabella office_settings (migrazione 0001_office_customization). Chiedi di applicarla al database.",
+        );
+      }
+      throw error;
+    }
     if (profile) {
       const { error: profileError } = await context.supabase.from("assistant_skills").upsert({
         user_id: context.userId,
@@ -305,7 +305,7 @@ export const getMessages = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ assistantId: assistantSchema }))
   .handler(async ({ data, context }) => {
-    const { data: messages, error } = await context.supabase
+    const first = await context.supabase
       .from("office_messages")
       .select("id,role,content,proposal")
       .eq("user_id", context.userId)
@@ -313,14 +313,21 @@ export const getMessages = createServerFn({ method: "GET" })
       .order("created_at", { ascending: false })
       .order("id")
       .limit(40);
-    if (error) {
-      if (isMissingColumnError(error, "proposal")) {
-        console.error("Office chat history schema", error);
-        throw new Error(PROPOSAL_COLUMN_HINT);
-      }
-      throw error;
+    if (!first.error) {
+      return (first.data ?? []).reverse();
     }
-    return (messages ?? []).reverse();
+    if (!isMissingColumnError(first.error, "proposal")) throw first.error;
+    console.warn("Office chat history missing proposal column, retrying without it", first.error);
+    const fallback = await context.supabase
+      .from("office_messages")
+      .select("id,role,content")
+      .eq("user_id", context.userId)
+      .eq("assistant_id", data.assistantId)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .limit(40);
+    if (fallback.error) throw fallback.error;
+    return (fallback.data ?? []).map((message) => ({ ...message, proposal: null })).reverse();
   });
 export const askAssistant = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -328,12 +335,85 @@ export const askAssistant = createServerFn({ method: "POST" })
     z.object({
       assistantId: assistantSchema,
       message: z.string().trim().min(1).max(4000),
-      handoffs: z.array(handoffContextSchema).max(20).default([]),
     }),
   )
   .handler(async ({ data, context }) => {
     const { answerOffice } = await import("./office/ai.server");
     const assistant = assistants.find((a) => a.id === data.assistantId);
     if (!assistant) throw new Error("Impiegata non trovata.");
-    return answerOffice(context.supabase, context.userId, assistant, data.message, data.handoffs);
+    // Handoffs are loaded from the user's server-side persisted team context.
+    return answerOffice(context.supabase, context.userId, assistant, data.message);
+  });
+
+export const getHandoffs = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { loadHandoffs } = await import("./office/handoffs.server");
+    const handoffs = await loadHandoffs(context.supabase, context.userId);
+    return { handoffs };
+  });
+
+const createHandoffSchema = z
+  .object({
+    from: assistantSchema,
+    to: assistantSchema,
+    reason: z.string().max(2000).optional(),
+    message: z.string().max(4000).optional(),
+    title: z.string().trim().max(180).optional(),
+    context: z.string().max(3000).optional(),
+    relatedClient: z.string().max(180).optional(),
+    relatedJob: z.string().max(180).optional(),
+    status: z.enum(["Da prendere in carico", "In lavorazione", "Completato"]).optional(),
+  })
+  .refine((value) => value.from !== value.to, {
+    message: "Scegli una collega diversa da quella che passa l’incarico.",
+  })
+  .refine(
+    (value) =>
+      value.reason !== undefined ||
+      value.message !== undefined ||
+      (Boolean(value.title?.trim()) && Boolean(value.context?.trim())),
+    { message: "Inserisci titolo e contesto del passaggio di consegne." },
+  );
+
+export const createHandoff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(createHandoffSchema)
+  .handler(async ({ data, context }) => {
+    const { createHandoffForUser } = await import("./office/handoffs.server");
+    const result = await createHandoffForUser(context.supabase, context.userId, data);
+    return result;
+  });
+
+export const updateHandoffStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    z.object({
+      id: z.string().min(1).max(80),
+      status: z.enum(["Da prendere in carico", "In lavorazione", "Completato"]).optional(),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const { updateHandoffStatusForUser } = await import("./office/handoffs.server");
+    return updateHandoffStatusForUser(context.supabase, context.userId, data.id, data.status);
+  });
+
+export const importHandoffs = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    z.object({
+      handoffs: z.array(handoffSchema).max(40),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const { importHandoffsForUser } = await import("./office/handoffs.server");
+    return importHandoffsForUser(context.supabase, context.userId, data.handoffs);
+  });
+
+export const analyzeQuoteAssistant = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(quoteAssistantRequestSchema)
+  .handler(async ({ data, context }) => {
+    const { analyzeQuoteAssistant: run } = await import("./office/quote-assistant.server");
+    return run(context.supabase, context.userId, data);
   });

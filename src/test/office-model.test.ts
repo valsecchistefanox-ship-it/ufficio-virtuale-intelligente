@@ -6,6 +6,8 @@ import {
   isKind,
   isOverdue,
   isSection,
+  matchesEntryQuery,
+  money,
   pageNumber,
   statusOptions,
   validateStatus,
@@ -66,6 +68,23 @@ describe("Office model & validation", () => {
     expect(
       isOverdue({ ...emptyEntry("fatture"), date: "2026-12-01", status: "Pagata" }, "2026-12-15"),
     ).toBe(false);
+  });
+
+  it("matches time, location, category and formatted amounts in search", () => {
+    const agenda = {
+      ...emptyEntry("agenda"),
+      title: "Sopralluogo",
+      location: "Lecco",
+      time: "15:30",
+      category: "Posa",
+    };
+    expect(matchesEntryQuery(agenda, "lecco")).toBe(true);
+    expect(matchesEntryQuery(agenda, "15:30")).toBe(true);
+    expect(matchesEntryQuery(agenda, "posa")).toBe(true);
+
+    const invoice = { ...emptyEntry("fatture"), title: "Saldo", amount: 6400 };
+    expect(matchesEntryQuery(invoice, "6400")).toBe(true);
+    expect(matchesEntryQuery(invoice, money(6400))).toBe(true);
   });
 
   it("clamps page numbers safely", () => {

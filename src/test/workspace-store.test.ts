@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   demoWorkspaceExtensions,
   emptyWorkspaceExtensions,
@@ -64,6 +64,75 @@ describe("Workspace local persistence", () => {
     const loaded = loadUserWorkspaceExtensions("uuid-2", "other@example.com");
     expect(loaded.suppliers).toHaveLength(0);
     expect(window.localStorage.getItem("ufficio_v2_ext:personal")).not.toBeNull();
+  });
+
+  it("fills missing collections for older partial workspaces", () => {
+    window.localStorage.setItem("ufficio_v2_ext:partial", JSON.stringify({ suppliers: [] }));
+    const loaded = loadWorkspaceExtensions("partial", false);
+    expect(loaded.suppliers).toEqual([]);
+    expect(loaded.documents).toEqual([]);
+    expect(loaded.handoffs).toEqual([]);
+  });
+
+  it("keeps an invalid legacy email key untouched and does not migrate it", () => {
+    window.localStorage.setItem(LEGACY_KEY, "{broken");
+    const loaded = loadUserWorkspaceExtensions("uuid-3", "mario@example.com");
+    expect(loaded.suppliers).toHaveLength(0);
+    expect(window.localStorage.getItem(LEGACY_KEY)).toBe("{broken");
+    expect(window.localStorage.getItem("ufficio_v2_ext:uuid-3")).toBeNull();
+  });
+
+  it("does not overwrite a corrupted user workspace with a legacy email copy", () => {
+    window.localStorage.setItem("ufficio_v2_ext:uuid-corrupt", "{broken");
+    const legacy = emptyWorkspaceExtensions();
+    legacy.suppliers.push({
+      id: "sup-legacy",
+      name: "Legacy",
+      category: "Serramenti",
+      contact: "",
+      phone: "",
+      email: "",
+      leadTimeDays: 7,
+      notes: "",
+    });
+    expect(saveWorkspaceExtensions("mario@example.com", legacy)).toBe(true);
+
+    const loaded = loadUserWorkspaceExtensions("uuid-corrupt", "mario@example.com");
+    expect(loaded.suppliers).toHaveLength(0);
+    expect(window.localStorage.getItem("ufficio_v2_ext:uuid-corrupt")).toBe("{broken");
+    expect(window.localStorage.getItem(LEGACY_KEY)).not.toBeNull();
+  });
+
+  it("keeps the legacy copy when saving the migrated workspace fails", () => {
+    const legacy = emptyWorkspaceExtensions();
+    legacy.documents.push({
+      id: "doc-keep",
+      title: "Preventivo",
+      category: "Preventivo PDF",
+      relatedTo: "",
+      createdAt: "2026-12-15",
+      notes: "",
+      url: "",
+    });
+    expect(saveWorkspaceExtensions("mario@example.com", legacy)).toBe(true);
+
+    const originalSetItem = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key === "ufficio_v2_ext:uuid-fail") throw new Error("QuotaExceededError");
+      originalSetItem.call(this, key, value);
+    });
+    try {
+      const loaded = loadUserWorkspaceExtensions("uuid-fail", "mario@example.com");
+      expect(loaded.documents).toHaveLength(1);
+      expect(window.localStorage.getItem(LEGACY_KEY)).not.toBeNull();
+      expect(window.localStorage.getItem("ufficio_v2_ext:uuid-fail")).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("strips unsafe document URLs from stored workspaces", () => {

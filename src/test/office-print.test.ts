@@ -40,6 +40,40 @@ describe("printHtmlDocument", () => {
     expect(document.querySelector(FRAME_SELECTOR)).toBeNull();
   });
 
+  it("notifies success only after the browser accepts the print call", () => {
+    const onSuccess = vi.fn();
+    expect(printHtmlDocument("<html></html>", { onSuccess })).toBe(true);
+    const frame = document.querySelector<HTMLIFrameElement>(FRAME_SELECTOR);
+    Object.defineProperty(frame, "contentWindow", {
+      configurable: true,
+      value: { print: vi.fn(), focus: vi.fn(), addEventListener: vi.fn() },
+    });
+    expect(onSuccess).not.toHaveBeenCalled();
+    frame?.dispatchEvent(new Event("load"));
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports an error and does not call success when print throws", () => {
+    const onError = vi.fn();
+    const onSuccess = vi.fn();
+    expect(printHtmlDocument("<html></html>", { onError, onSuccess })).toBe(true);
+    const frame = document.querySelector<HTMLIFrameElement>(FRAME_SELECTOR);
+    Object.defineProperty(frame, "contentWindow", {
+      configurable: true,
+      value: {
+        print: vi.fn(() => {
+          throw new Error("Bloccato");
+        }),
+        focus: vi.fn(),
+        addEventListener: vi.fn(),
+      },
+    });
+    frame?.dispatchEvent(new Event("load"));
+    expect(onError).toHaveBeenCalledWith("Bloccato");
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(document.querySelector(FRAME_SELECTOR)).toBeNull();
+  });
+
   it("reports an error and removes the frame when printing is unavailable", () => {
     const onError = vi.fn();
     expect(printHtmlDocument("<html></html>", { onError })).toBe(true);

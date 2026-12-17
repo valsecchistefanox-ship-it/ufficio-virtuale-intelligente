@@ -1,3 +1,4 @@
+import { demoDate } from "./workspace-store";
 import { emptyEntry, type Entry, type Kind, type OfficeData, baseSettings } from "./model";
 function item(
   kind: Kind,
@@ -29,60 +30,66 @@ export const demoData: OfficeData = {
         amount: 8450,
         status: "In produzione",
         category: "Serramenti",
-        date: "2026-12-21",
+        date: demoDate(6),
       }),
       item("lavori", "l2", "Box doccia su misura", "Laura Bianchi", {
         amount: 1850,
         status: "Preventivo",
         category: "Box doccia",
-        date: "2026-12-18",
+        date: demoDate(3),
       }),
       item("lavori", "l3", "Parapetto in vetro terrazzo", "Studio Arch. Colombo", {
         amount: 4200,
         status: "Inviato",
         category: "Parapetti",
-        date: "2026-12-22",
+        date: demoDate(7),
       }),
       item("lavori", "l4", "Sostituzione 4 finestre", "Paolo Riva", {
         amount: 5600,
         status: "Accettato",
         category: "Serramenti",
-        date: "2026-12-23",
+        date: demoDate(8),
       }),
     ],
     agenda: [
       item("agenda", "a1", "Sopralluogo villa Rossi", "Marco Rossi", {
         time: "09:00",
-        date: "2026-12-15",
+        date: demoDate(0),
         location: "Lecco",
         category: "Sopralluogo",
       }),
       item("agenda", "a2", "Posa box doccia", "Laura Bianchi", {
         time: "11:30",
-        date: "2026-12-15",
+        date: demoDate(0),
         location: "Como",
         category: "Posa",
       }),
       item("agenda", "a3", "Incontro progetto parapetti", "Studio Arch. Colombo", {
         time: "15:00",
-        date: "2026-12-15",
+        date: demoDate(0),
         location: "In ufficio",
         category: "Incontro",
       }),
     ],
     fatture: [
-      item("fatture", "f1", "F-2026-042 · Saldo serramenti", "Marco Rossi", {
+      item("fatture", "f1", `F-${new Date().getFullYear()}-042 · Saldo serramenti`, "Marco Rossi", {
         amount: 6400,
-        date: "2026-12-10",
+        date: demoDate(-5),
         status: "Da incassare",
       }),
-      item("fatture", "f2", "F-2026-043 · Acconto parapetto", "Studio Arch. Colombo", {
-        amount: 2450,
-        date: "2026-12-12",
-      }),
-      item("fatture", "f3", "F-2026-044 · Posa finestre", "Paolo Riva", {
+      item(
+        "fatture",
+        "f2",
+        `F-${new Date().getFullYear()}-043 · Acconto parapetto`,
+        "Studio Arch. Colombo",
+        {
+          amount: 2450,
+          date: demoDate(-3),
+        },
+      ),
+      item("fatture", "f3", `F-${new Date().getFullYear()}-044 · Posa finestre`, "Paolo Riva", {
         amount: 6000,
-        date: "2026-12-22",
+        date: demoDate(7),
       }),
     ],
     listino: [

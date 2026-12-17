@@ -1,7 +1,7 @@
 import { CalendarDays, FileText, Mail, Pencil, Phone, Plus, Wallet } from "lucide-react";
 import { Modal } from "./Modal";
 import { dateLabel, money, type Entry, type EntryInput, type OfficeData } from "@/lib/office/model";
-import { draftFromClient, getClientHistory } from "@/lib/office/workflows";
+import { draftFromClient, getClientHistory, normalizeClientName } from "@/lib/office/workflows";
 import type { WorkspaceExtensions } from "@/lib/office/workspace-store";
 
 interface ClientDossierModalProps {
@@ -22,11 +22,12 @@ export function ClientDossierModal({
   onEditEntry,
 }: ClientDossierModalProps) {
   const history = getClientHistory(office, client);
+  const normalizedClient = normalizeClientName(client.title);
   const clientSurveys = extensions.surveys.filter(
-    (s) => s.clientName.trim().toLowerCase() === client.title.trim().toLowerCase(),
+    (s) => normalizeClientName(s.clientName) === normalizedClient,
   );
   const clientTickets = extensions.afterSales.filter(
-    (t) => t.clientName.trim().toLowerCase() === client.title.trim().toLowerCase(),
+    (t) => normalizeClientName(t.clientName) === normalizedClient,
   );
 
   return (

@@ -32,7 +32,7 @@ interface ControlSectionProps {
   onUpdateExtensions: (
     updater: (prev: WorkspaceExtensions) => WorkspaceExtensions,
     activity?: { actor: string; action: string; detail: string },
-  ) => void;
+  ) => boolean;
   onNotice: (msg: string, tone?: "success" | "error") => void;
   onRestoreBackup: (backup: OfficeBackup) => Promise<RestoreOutcome>;
 }
@@ -95,18 +95,23 @@ export function ControlSection({
       notes: docNotes.trim(),
       url,
     };
-    onUpdateExtensions((prev) => ({ ...prev, documents: [item, ...prev.documents] }), {
-      actor: "Archivio documentale",
-      action: "Registrato documento",
-      detail: `${item.category}: ${item.title}`,
-    });
+    const saved = onUpdateExtensions(
+      (prev) => ({ ...prev, documents: [item, ...prev.documents] }),
+      {
+        actor: "Archivio documentale",
+        action: "Registrato documento",
+        detail: `${item.category}: ${item.title}`,
+      },
+    );
+    if (!saved) return;
     setDocTitle("");
     setDocNotes("");
     setDocUrl("");
+    onNotice("Documento registrato nell’archivio locale.");
   };
 
   const removeDocument = (doc: OfficeDocument) => {
-    onUpdateExtensions(
+    const saved = onUpdateExtensions(
       (prev) => ({
         ...prev,
         documents: prev.documents.filter((item) => item.id !== doc.id),
@@ -117,6 +122,8 @@ export function ControlSection({
         detail: `${doc.category}: ${doc.title}`,
       },
     );
+    if (!saved) return;
+    onNotice("Documento rimosso dall’archivio locale.");
   };
 
   const handleBackupFile = async (file: File | undefined) => {
@@ -474,7 +481,7 @@ export function ControlSection({
             <div className="panel-heading">
               <h2>
                 <Sparkles size={18} />
-                Automazioni configurabili
+                Automazioni descrittive (non eseguite)
               </h2>
             </div>
             <div className="safety-note" style={{ marginBottom: "0.75rem" }}>
@@ -498,8 +505,8 @@ export function ControlSection({
                     className={`button ${rule.enabled ? "primary" : ""}`}
                     aria-pressed={rule.enabled}
                     aria-label={`${rule.enabled ? "Disattiva" : "Attiva"} ${rule.name}`}
-                    onClick={() =>
-                      onUpdateExtensions(
+                    onClick={() => {
+                      const saved = onUpdateExtensions(
                         (prev) => ({
                           ...prev,
                           automations: prev.automations.map((r) =>
@@ -511,8 +518,13 @@ export function ControlSection({
                           action: rule.enabled ? "Disattivata regola" : "Attivata regola",
                           detail: rule.name,
                         },
-                      )
-                    }
+                      );
+                      if (saved) {
+                        onNotice(
+                          `${rule.name}: regola ${rule.enabled ? "disattivata" : "attivata"} (solo descrittiva).`,
+                        );
+                      }
+                    }}
                   >
                     {rule.enabled ? "Disattiva" : "Attiva"}
                   </button>

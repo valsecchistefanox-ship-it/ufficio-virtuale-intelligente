@@ -9,11 +9,18 @@ import {
   Plus,
   Printer,
   Ruler,
+  Sparkles,
   Truck,
   Wallet,
   Wrench,
 } from "lucide-react";
-import { money, type Entry, type EntryInput, type OfficeData } from "@/lib/office/model";
+import {
+  money,
+  emptyEntry,
+  type Entry,
+  type EntryInput,
+  type OfficeData,
+} from "@/lib/office/model";
 import {
   appointmentDraftFromJob,
   invoiceDraftFromJob,
@@ -27,15 +34,18 @@ import type {
   TechnicalSurvey,
   WorkspaceExtensions,
 } from "@/lib/office/workspace-store";
+import { SurveyAttachmentsPanel } from "./SurveyAttachmentsPanel";
 
 interface OperationsSectionProps {
   office: OfficeData;
   extensions: WorkspaceExtensions;
   today: string;
+  demo: boolean;
   onUpdateExtensions: (
     updater: (prev: WorkspaceExtensions) => WorkspaceExtensions,
     activity?: { actor: string; action: string; detail: string },
-  ) => void;
+  ) => boolean;
+  onNotice: (msg: string, tone?: "success" | "error") => void;
   onReviewEntry: (entry: EntryInput) => void;
   onPrintJob: (job: Entry) => void;
   onOpenConfigurator: () => void;
@@ -47,7 +57,9 @@ export function OperationsSection({
   office,
   extensions,
   today,
+  demo,
   onUpdateExtensions,
+  onNotice,
   onReviewEntry,
   onPrintJob,
   onOpenConfigurator,
@@ -110,36 +122,33 @@ export function OperationsSection({
       photoRefs: surveyPhotos.trim(),
       notes: surveyNotes.trim(),
     };
-    onUpdateExtensions((prev) => ({ ...prev, surveys: [item, ...prev.surveys] }), {
+    const saved = onUpdateExtensions((prev) => ({ ...prev, surveys: [item, ...prev.surveys] }), {
       actor: "Marta (Ufficio tecnico)",
       action: "Nuovo rilievo tecnico",
       detail: `${item.jobTitle} (${item.clientName || "cliente"})`,
     });
+    if (!saved) return;
     setSurveyDims("");
     setSurveyPhotos("");
     setSurveyNotes("");
+    onNotice(`Rilievo salvato per ${item.jobTitle}.`);
   };
 
-  const cycleSurveyStatus = (id: string) => {
+  const cycleSurveyStatus = (survey: TechnicalSurvey) => {
     const order: TechnicalSurvey["status"][] = ["Da eseguire", "Eseguito", "Verificato"];
-    onUpdateExtensions(
+    const nextStatus = order[(order.indexOf(survey.status) + 1) % order.length] ?? "Da eseguire";
+    const saved = onUpdateExtensions(
       (prev) => ({
         ...prev,
-        surveys: prev.surveys.map((s) =>
-          s.id === id
-            ? {
-                ...s,
-                status: order[(order.indexOf(s.status) + 1) % order.length] ?? "Da eseguire",
-              }
-            : s,
-        ),
+        surveys: prev.surveys.map((s) => (s.id === survey.id ? { ...s, status: nextStatus } : s)),
       }),
       {
         actor: "Marta (Ufficio tecnico)",
         action: "Aggiornato stato rilievo",
-        detail: `Rilievo ${id}`,
+        detail: `${survey.jobTitle}: ${nextStatus}`,
       },
     );
+    if (saved) onNotice(`Rilievo «${survey.jobTitle}»: ${nextStatus}.`);
   };
 
   const addSupplier = (e: FormEvent) => {
@@ -155,13 +164,18 @@ export function OperationsSection({
       leadTimeDays: supLead,
       notes: "",
     };
-    onUpdateExtensions((prev) => ({ ...prev, suppliers: [item, ...prev.suppliers] }), {
-      actor: "Ufficio acquisti",
-      action: "Nuovo fornitore",
-      detail: item.name,
-    });
+    const saved = onUpdateExtensions(
+      (prev) => ({ ...prev, suppliers: [item, ...prev.suppliers] }),
+      {
+        actor: "Ufficio acquisti",
+        action: "Nuovo fornitore",
+        detail: item.name,
+      },
+    );
+    if (!saved) return;
     setSupName("");
     setSupPhone("");
+    onNotice(`Fornitore ${item.name} aggiunto.`);
   };
 
   const addInventory = (e: FormEvent) => {
@@ -177,22 +191,82 @@ export function OperationsSection({
       minQuantity: invMin,
       unit: "pz",
     };
-    onUpdateExtensions((prev) => ({ ...prev, inventory: [item, ...prev.inventory] }), {
-      actor: "Magazzino",
-      action: "Nuovo articolo magazzino",
-      detail: `${item.sku} · ${item.name}`,
-    });
+    const saved = onUpdateExtensions(
+      (prev) => ({ ...prev, inventory: [item, ...prev.inventory] }),
+      {
+        actor: "Magazzino",
+        action: "Nuovo articolo magazzino",
+        detail: `${item.sku} · ${item.name}`,
+      },
+    );
+    if (!saved) return;
     setInvSku("");
     setInvName("");
+    onNotice(`Articolo ${item.name} aggiunto a magazzino.`);
   };
 
-  const adjustInventory = (id: string, delta: number) => {
-    onUpdateExtensions((prev) => ({
-      ...prev,
-      inventory: prev.inventory.map((i) =>
-        i.id === id ? { ...i, quantity: Math.max(0, i.quantity + delta) } : i,
-      ),
-    }));
+  const adjustInventory = (item: InventoryItem, delta: number) => {
+    const nextQuantity = Math.max(0, item.quantity + delta);
+    const saved = onUpdateExtensions(
+      (prev) => ({
+        ...prev,
+        inventory: prev.inventory.map((i) =>
+          i.id === item.id ? { ...i, quantity: nextQuantity } : i,
+        ),
+      }),
+      {
+        actor: "Magazzino",
+        action: delta > 0 ? "Carico magazzino" : "Scarico magazzino",
+        detail: `${item.sku} · ${item.name}: ${nextQuantity} ${item.unit}`,
+      },
+    );
+    if (saved) onNotice(`${item.name}: ${nextQuantity} ${item.unit} disponibili.`);
+  };
+
+  const cycleInstallationStatus = (installation: InstallationPlan) => {
+    const nextStatus: InstallationPlan["status"] =
+      installation.status === "Pianificata"
+        ? "In corso"
+        : installation.status === "In corso"
+          ? "Collaudata"
+          : "Pianificata";
+    const saved = onUpdateExtensions(
+      (prev) => ({
+        ...prev,
+        installations: prev.installations.map((x) =>
+          x.id === installation.id ? { ...x, status: nextStatus } : x,
+        ),
+      }),
+      {
+        actor: "Posa cantieri",
+        action: "Aggiornato stato posa",
+        detail: `${installation.jobTitle}: ${nextStatus}`,
+      },
+    );
+    if (saved) onNotice(`Posa «${installation.jobTitle}»: ${nextStatus}.`);
+  };
+
+  const cycleTicketStatus = (ticket: AfterSalesTicket) => {
+    const nextStatus: AfterSalesTicket["status"] =
+      ticket.status === "Aperto"
+        ? "Programmato"
+        : ticket.status === "Programmato"
+          ? "Risolto"
+          : "Aperto";
+    const saved = onUpdateExtensions(
+      (prev) => ({
+        ...prev,
+        afterSales: prev.afterSales.map((t) =>
+          t.id === ticket.id ? { ...t, status: nextStatus } : t,
+        ),
+      }),
+      {
+        actor: "Sofia (Post-vendita)",
+        action: "Aggiornato stato ticket",
+        detail: `${ticket.clientName}: ${nextStatus}`,
+      },
+    );
+    if (saved) onNotice(`Ticket per ${ticket.clientName}: ${nextStatus}.`);
   };
 
   const addInstallation = (e: FormEvent) => {
@@ -208,11 +282,16 @@ export function OperationsSection({
       status: "Pianificata",
       notes: "",
     };
-    onUpdateExtensions((prev) => ({ ...prev, installations: [plan, ...prev.installations] }), {
-      actor: "Marta / Sofia",
-      action: "Pianificata posa cantiere",
-      detail: `${plan.jobTitle} · ${plan.date}`,
-    });
+    const saved = onUpdateExtensions(
+      (prev) => ({ ...prev, installations: [plan, ...prev.installations] }),
+      {
+        actor: "Marta / Sofia",
+        action: "Pianificata posa cantiere",
+        detail: `${plan.jobTitle} · ${plan.date}`,
+      },
+    );
+    if (!saved) return;
+    onNotice(`Posa pianificata per ${plan.jobTitle}${plan.date ? ` il ${plan.date}` : ""}.`);
   };
 
   const addTicket = (e: FormEvent) => {
@@ -227,12 +306,17 @@ export function OperationsSection({
       status: "Aperto",
       openedAt: today,
     };
-    onUpdateExtensions((prev) => ({ ...prev, afterSales: [ticket, ...prev.afterSales] }), {
-      actor: "Sofia (Post-vendita)",
-      action: "Aperto ticket assistenza",
-      detail: `${ticket.clientName}: ${ticket.issue}`,
-    });
+    const saved = onUpdateExtensions(
+      (prev) => ({ ...prev, afterSales: [ticket, ...prev.afterSales] }),
+      {
+        actor: "Sofia (Post-vendita)",
+        action: "Aperto ticket assistenza",
+        detail: `${ticket.clientName}: ${ticket.issue}`,
+      },
+    );
+    if (!saved) return;
     setTicIssue("");
+    onNotice(`Ticket post-vendita aperto per ${ticket.clientName}.`);
   };
 
   const lowStockCount = extensions.inventory.filter((i) => i.quantity <= i.minQuantity).length;
@@ -296,6 +380,14 @@ export function OperationsSection({
             <button type="button" className="button primary" onClick={onOpenConfigurator}>
               <Ruler size={16} />
               Configuratore serramenti
+            </button>
+            <button
+              type="button"
+              className="button"
+              onClick={() => onReviewEntry(emptyEntry("lavori"))}
+            >
+              <Sparkles size={16} />
+              Assistente preventivi AI
             </button>
           </div>
 
@@ -408,7 +500,7 @@ export function OperationsSection({
                       <button
                         type="button"
                         className="button"
-                        onClick={() => cycleSurveyStatus(srv.id)}
+                        onClick={() => cycleSurveyStatus(srv)}
                       >
                         <Check size={14} />
                         {srv.status}
@@ -505,6 +597,24 @@ export function OperationsSection({
               </button>
             </form>
           </section>
+
+          <section className="panel ops-card">
+            <h2>Allegati e analisi del sopralluogo</h2>
+            <SurveyAttachmentsPanel
+              entry={{
+                ...emptyEntry("lavori"),
+                title: surveyJob,
+                detail: surveyClient,
+                date: surveyDate,
+                notes: surveyNotes,
+              }}
+              demo={demo}
+              onAppendNotes={(text) =>
+                setSurveyNotes((current) => (current ? `${current}\n\n${text}` : text))
+              }
+              onNotice={onNotice}
+            />
+          </section>
         </div>
       )}
 
@@ -597,7 +707,7 @@ export function OperationsSection({
                         type="button"
                         className="button"
                         aria-label={`Scarica ${inv.name}`}
-                        onClick={() => adjustInventory(inv.id, -1)}
+                        onClick={() => adjustInventory(inv, -1)}
                       >
                         -
                       </button>
@@ -608,7 +718,7 @@ export function OperationsSection({
                         type="button"
                         className="button"
                         aria-label={`Carica ${inv.name}`}
-                        onClick={() => adjustInventory(inv.id, 1)}
+                        onClick={() => adjustInventory(inv, 1)}
                       >
                         +
                       </button>
@@ -676,24 +786,7 @@ export function OperationsSection({
                   <button
                     type="button"
                     className="button"
-                    onClick={() =>
-                      onUpdateExtensions((prev) => ({
-                        ...prev,
-                        installations: prev.installations.map((x) =>
-                          x.id === ins.id
-                            ? {
-                                ...x,
-                                status:
-                                  x.status === "Pianificata"
-                                    ? "In corso"
-                                    : x.status === "In corso"
-                                      ? "Collaudata"
-                                      : "Pianificata",
-                              }
-                            : x,
-                        ),
-                      }))
-                    }
+                    onClick={() => cycleInstallationStatus(ins)}
                   >
                     {ins.status}
                   </button>
@@ -738,28 +831,7 @@ export function OperationsSection({
                     <p>{tic.issue}</p>
                     <small className="muted">Aperto il {tic.openedAt}</small>
                   </div>
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={() =>
-                      onUpdateExtensions((prev) => ({
-                        ...prev,
-                        afterSales: prev.afterSales.map((t) =>
-                          t.id === tic.id
-                            ? {
-                                ...t,
-                                status:
-                                  t.status === "Aperto"
-                                    ? "Programmato"
-                                    : t.status === "Programmato"
-                                      ? "Risolto"
-                                      : "Aperto",
-                              }
-                            : t,
-                        ),
-                      }))
-                    }
-                  >
+                  <button type="button" className="button" onClick={() => cycleTicketStatus(tic)}>
                     {tic.status}
                   </button>
                 </article>

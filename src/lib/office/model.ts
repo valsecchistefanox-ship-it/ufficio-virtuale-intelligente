@@ -17,6 +17,7 @@ export const sections = [
   "email",
   "operazioni",
   "controllo",
+  "memoria",
   "collegamenti",
   "impostazioni",
 ] as const;
@@ -36,6 +37,7 @@ export const titles: Record<Section, string> = {
   email: "Email",
   operazioni: "Commesse, Rilievi e Posa",
   controllo: "Documenti, Report e Controllo",
+  memoria: "Memoria e Knowledge Base",
   collegamenti: "Collegamenti",
   impostazioni: "Il tuo ufficio",
 };
@@ -50,6 +52,8 @@ export const subtitles: Record<Section, string> = {
   email: "Prepara le risposte. Decidi tu quando inviarle.",
   operazioni: "Configuratore serramenti, rilievi, fornitori, magazzino, posa e assistenza.",
   controllo: "Archivio documentale, marginalità, automazioni, portale clienti e backup.",
+  memoria:
+    "Memoria condivisa tra le tue impiegate, archivio cloud di documenti, immagini, audio e video con ricerca RAG.",
   collegamenti: "I tuoi strumenti, insieme nel tuo ufficio.",
   impostazioni: "Un ufficio diverso per ogni attività.",
 };
@@ -182,6 +186,9 @@ export function matchesEntryQuery(entry: EntryInput, query: string): boolean {
     entry.email,
     entry.location,
     entry.date,
+    entry.time,
+    String(entry.amount),
+    money(entry.amount),
   ]
     .join(" ")
     .toLowerCase()

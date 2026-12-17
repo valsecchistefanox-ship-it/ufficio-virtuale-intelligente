@@ -46,6 +46,7 @@ import {
   Landmark,
   Globe,
   Inbox,
+  Brain,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -56,6 +57,10 @@ import {
   askAssistant,
   getMessages,
   importEntries,
+  getHandoffs,
+  createHandoff,
+  updateHandoffStatus,
+  importHandoffs,
 } from "@/lib/office.functions";
 import {
   assistants,
@@ -106,7 +111,10 @@ import {
 import { ClientDossierModal } from "./ClientDossierModal";
 import { ConfiguratorModal } from "./ConfiguratorModal";
 import { Modal } from "./Modal";
+import { QuoteAssistantPanel } from "./QuoteAssistantPanel";
+import type { KnowledgeSearchHit } from "@/lib/knowledge/model";
 import { ControlSection } from "./ControlSection";
+import { KnowledgeSection } from "./KnowledgeSection";
 import { OperationsSection } from "./OperationsSection";
 import { TeamCollaborationHub } from "./TeamCollaborationHub";
 
@@ -121,6 +129,7 @@ const nav = [
   { section: "email", icon: Mail, label: "Email" },
   { section: "operazioni", icon: Hammer, label: "Commesse e Rilievi" },
   { section: "controllo", icon: BarChart3, label: "Documenti e Controllo" },
+  { section: "memoria", icon: Brain, label: "Memoria e Knowledge Base" },
 ] as const;
 function Brand() {
   return (
@@ -257,7 +266,7 @@ export function Office({
     updater: (prev: WorkspaceExtensions) => WorkspaceExtensions,
     activity?: { actor: string; action: string; detail: string },
   ): boolean => {
-    if (!storageScope) {
+    if (!extensionsReady || !storageScope) {
       setNotice("Sto ancora preparando il tuo spazio di lavoro: riprova tra un istante.", "error");
       return false;
     }
@@ -278,15 +287,16 @@ export function Office({
           ].slice(0, 80),
         }
       : next;
-    extensionsRef.current = withLog;
-    setExtensions(withLog);
     if (!saveWorkspaceExtensions(storageScope, withLog)) {
       console.error("Office workspace persist failed: localStorage non disponibile o pieno.");
-      setStorageWarning(
-        "Modifica non salvata nello spazio locale del browser (archivio pieno o non disponibile). Esporta un backup prima di chiudere l’ufficio.",
-      );
+      const warning =
+        "Modifica non salvata nello spazio locale del browser (archivio pieno o non disponibile). Esporta un backup prima di chiudere l’ufficio.";
+      setStorageWarning(warning);
+      setNotice(warning, "error");
       return false;
     }
+    extensionsRef.current = withLog;
+    setExtensions(withLog);
     setStorageWarning(null);
     return true;
   };
@@ -294,6 +304,20 @@ export function Office({
   const deleteFn = useServerFn(deleteEntry);
   const skillFn = useServerFn(saveSkill);
   const settingsFn = useServerFn(saveSettings);
+  const getHandoffsFn = useServerFn(getHandoffs);
+  const createHandoffFn = useServerFn(createHandoff);
+  const updateHandoffStatusFn = useServerFn(updateHandoffStatus);
+  const importHandoffsFn = useServerFn(importHandoffs);
+  const handoffsQuery = useQuery({
+    queryKey: ["office-handoffs", profileId],
+    queryFn: () => getHandoffsFn(),
+    enabled: !demo && Boolean(profileId),
+  });
+  const serverHandoffs = handoffsQuery.data?.handoffs ?? [];
+  const visibleHandoffs: TeamHandoff[] = demo ? extensions.handoffs : serverHandoffs;
+  const setHandoffsCache = (handoffs: TeamHandoff[]) => {
+    qc.setQueryData(["office-handoffs", profileId], { handoffs });
+  };
   const invalidate = () => qc.invalidateQueries({ queryKey: ["office"] });
   const logActivity = (action: string, detail: string) => {
     updateExtensions((prev) => prev, {
@@ -408,23 +432,42 @@ export function Office({
     let extensionCount = 0;
     const restoredExtensions = backup.extensions;
     if (restoredExtensions) {
-      extensionCount = Object.values(restoredExtensions).reduce(
-        (sum, list) => sum + list.length,
-        0,
-      );
-      const applied = updateExtensions(
-        (prev) => mergeWorkspaceExtensions(prev, restoredExtensions),
-        {
-          actor: "Backup e ripristino",
-          action: "Ripristinate voci locali",
-          detail: `${extensionCount} voci${backup.exportedAt ? ` dal backup del ${backup.exportedAt.slice(0, 10)}` : ""}`,
-        },
-      );
-      if (!applied) {
-        extensionCount = 0;
-        warnings.push(
-          "Voci locali non ripristinate: lo spazio di archiviazione del browser non è disponibile o è pieno.",
+      // Authenticated handoffs live on the server only; never keep a second
+      // local copy of the team handoff trail in the browser.
+      const localExtensions: WorkspaceExtensions = demo
+        ? restoredExtensions
+        : { ...restoredExtensions, handoffs: [] };
+      extensionCount = Object.values(localExtensions).reduce((sum, list) => sum + list.length, 0);
+      if (extensionCount > 0) {
+        const applied = updateExtensions(
+          (prev) => mergeWorkspaceExtensions(prev, localExtensions),
+          {
+            actor: "Backup e ripristino",
+            action: "Ripristinate voci locali",
+            detail: `${extensionCount} voci${backup.exportedAt ? ` dal backup del ${backup.exportedAt.slice(0, 10)}` : ""}`,
+          },
         );
+        if (!applied) {
+          extensionCount = 0;
+          warnings.push(
+            "Voci locali non ripristinate: lo spazio di archiviazione del browser non è disponibile o è pieno.",
+          );
+        }
+      }
+      if (!demo && restoredExtensions.handoffs.length > 0) {
+        try {
+          const importedHandoffs = await importHandoffsFn({
+            data: { handoffs: restoredExtensions.handoffs },
+          });
+          setHandoffsCache(importedHandoffs.handoffs);
+          extensionCount += importedHandoffs.imported;
+        } catch (error) {
+          warnings.push(
+            error instanceof Error
+              ? `Passaggi di consegne non ripristinati sul server: ${error.message}`
+              : "Passaggi di consegne non ripristinati sul server.",
+          );
+        }
       }
     }
 
@@ -484,44 +527,154 @@ export function Office({
     setChatId(id);
     setChatPrefill(prefill);
   };
-  const confirmHandoff = (
+  const confirmHandoff = async (
     from: AssistantId,
     suggestion: HandoffSuggestion,
     message: string,
     openChat: boolean,
-  ) => {
-    const draft = buildHandoffDraft({
-      from,
-      to: suggestion.to,
-      reason: suggestion.reason,
-      message,
-      office,
-    });
-    const handoff: TeamHandoff = {
-      id: crypto.randomUUID(),
-      from,
-      to: suggestion.to,
-      title: draft.title,
-      context: draft.context,
-      status: "Da prendere in carico",
-      createdAt: new Date().toISOString(),
-      ...(draft.relatedClient ? { relatedClient: draft.relatedClient } : {}),
-      ...(draft.relatedJob ? { relatedJob: draft.relatedJob } : {}),
+  ): Promise<boolean> => {
+    const openTargetChat = (context: string) => {
+      if (openChat) {
+        setChatPrefill(context);
+        setChatId(suggestion.to);
+        setNotice(
+          `Passaggio creato: chat di ${assistantLabel(suggestion.to)} aperta con il contesto completo.`,
+        );
+      } else {
+        setChatId(null);
+        setNotice(`Passaggio di consegne creato per ${assistantLabel(suggestion.to)}.`);
+      }
     };
-    updateExtensions((prev) => ({ ...prev, handoffs: [handoff, ...prev.handoffs] }), {
-      actor: `${assistantLabel(from)} -> ${assistantLabel(suggestion.to)}`,
-      action: "Passaggio incarico confermato dall’AI",
-      detail: draft.title,
-    });
-    if (openChat) {
-      setChatId(suggestion.to);
-      setChatPrefill(draft.context);
-      setNotice(
-        `Passaggio creato: chat di ${assistantLabel(suggestion.to)} aperta con il contesto completo.`,
+    if (demo) {
+      const draft = buildHandoffDraft({
+        from,
+        to: suggestion.to,
+        reason: suggestion.reason,
+        message,
+        office,
+      });
+      const handoff: TeamHandoff = {
+        id: crypto.randomUUID(),
+        from,
+        to: suggestion.to,
+        title: draft.title,
+        context: draft.context,
+        status: "Da prendere in carico",
+        createdAt: new Date().toISOString(),
+        ...(draft.relatedClient ? { relatedClient: draft.relatedClient } : {}),
+        ...(draft.relatedJob ? { relatedJob: draft.relatedJob } : {}),
+      };
+      const saved = updateExtensions(
+        (prev) => ({ ...prev, handoffs: [handoff, ...prev.handoffs] }),
+        {
+          actor: `${assistantLabel(from)} -> ${assistantLabel(suggestion.to)}`,
+          action: "Passaggio incarico confermato dall’AI",
+          detail: draft.title,
+        },
       );
-    } else {
-      setChatId(null);
-      setNotice(`Passaggio di consegne creato per ${assistantLabel(suggestion.to)}.`);
+      if (!saved) return false;
+      openTargetChat(draft.context);
+      return true;
+    }
+    try {
+      const result = await createHandoffFn({
+        data: {
+          from,
+          to: suggestion.to,
+          reason: suggestion.reason,
+          message,
+        },
+      });
+      setHandoffsCache(result.handoffs);
+      logActivity(
+        `Passaggio incarico confermato dall’AI`,
+        `${assistantLabel(from)} -> ${assistantLabel(suggestion.to)}: ${result.handoff.title}`,
+      );
+      openTargetChat(result.handoff.context);
+      return true;
+    } catch (error) {
+      setNotice(
+        error instanceof Error
+          ? `Non riesco a creare il passaggio di consegne: ${error.message}`
+          : "Non riesco a creare il passaggio di consegne.",
+        "error",
+      );
+      return false;
+    }
+  };
+  const addManualHandoff = async (handoff: TeamHandoff): Promise<boolean> => {
+    if (demo) {
+      const saved = updateExtensions(
+        (prev) => ({ ...prev, handoffs: [handoff, ...prev.handoffs] }),
+        {
+          actor: `${assistantLabel(handoff.from)} -> ${assistantLabel(handoff.to)}`,
+          action: "Passaggio incarico tra colleghe",
+          detail: handoff.title,
+        },
+      );
+      if (!saved) return false;
+      setNotice(`Passaggio di consegne inviato a ${assistantLabel(handoff.to)}.`);
+      return true;
+    }
+    try {
+      const result = await createHandoffFn({
+        data: {
+          from: handoff.from,
+          to: handoff.to,
+          title: handoff.title,
+          context: handoff.context,
+          ...(handoff.relatedClient ? { relatedClient: handoff.relatedClient } : {}),
+          ...(handoff.relatedJob ? { relatedJob: handoff.relatedJob } : {}),
+        },
+      });
+      setHandoffsCache(result.handoffs);
+      logActivity(
+        "Passaggio incarico tra colleghe",
+        `${assistantLabel(handoff.from)} -> ${assistantLabel(handoff.to)}: ${result.handoff.title}`,
+      );
+      setNotice(`Passaggio di consegne salvato per ${assistantLabel(handoff.to)}.`);
+      return true;
+    } catch (error) {
+      setNotice(
+        error instanceof Error
+          ? `Non riesco a salvare il passaggio di consegne: ${error.message}`
+          : "Non riesco a salvare il passaggio di consegne.",
+        "error",
+      );
+      return false;
+    }
+  };
+  const cycleHandoffStatus = async (id: string): Promise<void> => {
+    if (demo) {
+      updateExtensions((prev) => ({
+        ...prev,
+        handoffs: prev.handoffs.map((h) =>
+          h.id === id
+            ? {
+                ...h,
+                status:
+                  h.status === "Da prendere in carico"
+                    ? "In lavorazione"
+                    : h.status === "In lavorazione"
+                      ? "Completato"
+                      : "Da prendere in carico",
+              }
+            : h,
+        ),
+      }));
+      return;
+    }
+    try {
+      const result = await updateHandoffStatusFn({ data: { id } });
+      setHandoffsCache(result.handoffs);
+      logActivity("Aggiornato passaggio di consegne", result.handoff.title);
+    } catch (error) {
+      setNotice(
+        error instanceof Error
+          ? `Non riesco ad aggiornare il passaggio di consegne: ${error.message}`
+          : "Non riesco ad aggiornare il passaggio di consegne.",
+        "error",
+      );
     }
   };
   const submitSave = () => {
@@ -529,6 +682,12 @@ export function Office({
     const savedTitle = editor.title;
     const savedKind = editor.kind;
     if (demo) {
+      const logged = updateExtensions((prev) => prev, {
+        actor: office.settings.owner_name || "Titolare",
+        action: `Salvataggio ${savedKind}`,
+        detail: savedTitle,
+      });
+      if (!logged) return;
       const entry = { ...editor, id: editor.id ?? crypto.randomUUID() };
       setLocal((old) => ({
         ...old,
@@ -539,11 +698,6 @@ export function Office({
             : [entry, ...old.items[entry.kind]],
         },
       }));
-      updateExtensions((prev) => prev, {
-        actor: office.settings.owner_name || "Titolare",
-        action: `Salvataggio ${savedKind}`,
-        detail: savedTitle,
-      });
       setEditor(null);
       setConfirm(false);
       setNotice("Esempio salvato nella demo. I dati dimostrativi si ripristinano ricaricando.");
@@ -560,6 +714,12 @@ export function Office({
     const removedTitle = remove.title;
     const removedId = remove.id;
     if (demo) {
+      const logged = updateExtensions((prev) => prev, {
+        actor: office.settings.owner_name || "Titolare",
+        action: `Eliminazione ${removedKind}`,
+        detail: removedTitle,
+      });
+      if (!logged) return;
       setLocal((old) => ({
         ...old,
         items: {
@@ -567,11 +727,6 @@ export function Office({
           [remove.kind]: old.items[remove.kind].filter((e) => e.id !== remove.id),
         },
       }));
-      updateExtensions((prev) => prev, {
-        actor: office.settings.owner_name || "Titolare",
-        action: `Eliminazione ${remove.kind}`,
-        detail: remove.title,
-      });
       setRemove(null);
       setEditor(null);
     } else {
@@ -596,14 +751,12 @@ export function Office({
       setRequest("");
     }
   };
-  const [today, setToday] = useState(() => new Date().toISOString().slice(0, 10));
-  useEffect(() => {
+  const [today, setToday] = useState(() => {
     const now = new Date();
-    const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    setToday(localToday);
-  }, []);
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  });
   const daily = office.items.agenda
-    .filter((a) => demo || a.date === today)
+    .filter((a) => a.date === today)
     .sort((a, b) => a.time.localeCompare(b.time));
   const alerts = analyzeOfficeAlerts(office, today);
   const listEntries = isKind(section)
@@ -612,16 +765,22 @@ export function Office({
       : office.items[section]
     : [];
   const printJob = (job: Entry) => {
-    const client = findClientForEntry(office, job);
-    const html = buildQuotePrintHtml(office, job, client);
-    printHtmlDocument(html, {
-      onError: (message) => setNotice(`Stampa non avviata: ${message}`, "error"),
-    });
-    updateExtensions((prev) => prev, {
-      actor: "Documenti",
-      action: "Generato preventivo PDF/stampa",
-      detail: job.title,
-    });
+    try {
+      const client = findClientForEntry(office, job);
+      const html = buildQuotePrintHtml(office, job, client);
+      const started = printHtmlDocument(html, {
+        onError: (message) => setNotice(`Stampa non avviata: ${message}`, "error"),
+        onSuccess: () => {
+          logActivity("Generato preventivo PDF/stampa", job.title);
+        },
+      });
+      if (!started) return;
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? `Stampa non avviata: ${error.message}` : "Stampa non avviata.",
+        "error",
+      );
+    }
   };
   return (
     <div className="office-app">
@@ -776,20 +935,23 @@ export function Office({
               </Link>
             </div>
           )}
+          {!demo && !extensionsReady && (
+            <div className="notice" role="status" aria-live="polite">
+              <span>Carico lo spazio di lavoro locale…</span>
+            </div>
+          )}
           <div className="page-heading">
             <div>
               {section === "panoramica" && (
                 <p className="date-eyebrow">
-                  {demo
-                    ? "MARTEDÌ 15 DICEMBRE 2026"
-                    : new Date()
-                        .toLocaleDateString("it-IT", {
-                          weekday: "long",
-                          day: "numeric",
-                          month: "long",
-                          year: "numeric",
-                        })
-                        .toUpperCase()}
+                  {new Date(`${today}T12:00:00`)
+                    .toLocaleDateString("it-IT", {
+                      weekday: "long",
+                      day: "numeric",
+                      month: "long",
+                      year: "numeric",
+                    })
+                    .toUpperCase()}
                 </p>
               )}
               <h1>
@@ -1232,34 +1394,15 @@ export function Office({
                 ))}
               </div>
               <TeamCollaborationHub
-                handoffs={extensions.handoffs}
-                onOpenChat={(target, prompt) => chat(target, prompt)}
-                onAddHandoff={(h) => {
-                  updateExtensions((prev) => ({ ...prev, handoffs: [h, ...prev.handoffs] }), {
-                    actor: `${h.from} -> ${h.to}`,
-                    action: "Passaggio incarico tra colleghe",
-                    detail: h.title,
-                  });
-                  setNotice(`Passaggio di consegne inviato a ${h.to}.`);
-                }}
-                onCycleStatus={(id) =>
-                  updateExtensions((prev) => ({
-                    ...prev,
-                    handoffs: prev.handoffs.map((h) =>
-                      h.id === id
-                        ? {
-                            ...h,
-                            status:
-                              h.status === "Da prendere in carico"
-                                ? "In lavorazione"
-                                : h.status === "In lavorazione"
-                                  ? "Completato"
-                                  : "Da prendere in carico",
-                          }
-                        : h,
-                    ),
-                  }))
+                handoffs={visibleHandoffs}
+                error={
+                  !demo && handoffsQuery.isError
+                    ? "Non riesco a caricare i passaggi di consegne dal tuo ufficio."
+                    : ""
                 }
+                onOpenChat={(target, prompt) => chat(target, prompt)}
+                onAddHandoff={addManualHandoff}
+                onCycleStatus={cycleHandoffStatus}
               />
               <section className="skill-explainer panel">
                 <Code2 size={26} />
@@ -1283,7 +1426,9 @@ export function Office({
               office={office}
               extensions={extensions}
               today={today}
+              demo={demo}
               onUpdateExtensions={updateExtensions}
+              onNotice={setNotice}
               onReviewEntry={edit}
               onPrintJob={printJob}
               onOpenConfigurator={() => setConfigOpen(true)}
@@ -1292,12 +1437,15 @@ export function Office({
           {section === "controllo" && (
             <ControlSection
               office={office}
-              extensions={extensions}
+              extensions={{ ...extensions, handoffs: visibleHandoffs }}
               today={today}
               onUpdateExtensions={updateExtensions}
               onNotice={setNotice}
               onRestoreBackup={restoreBackup}
             />
+          )}
+          {section === "memoria" && (
+            <KnowledgeSection demo={demo} office={office} onNotice={setNotice} />
           )}
           {section === "collegamenti" && (
             <Connections demo={demo} settings={office.settings} onExplain={setNotice} />
@@ -1389,6 +1537,7 @@ export function Office({
               onChange={setEditor}
               onReview={() => setConfirm(true)}
               onDelete={editor.id ? () => setRemove({ ...editor, id: editor.id! }) : undefined}
+              onNotice={setNotice}
               demo={demo}
             />
           )}
@@ -1437,14 +1586,18 @@ export function Office({
       )}
       {chatId && (
         <Chat
+          key={chatId}
           id={chatId}
           demo={demo}
           prefill={chatPrefill}
-          handoffs={extensions.handoffs}
+          handoffs={visibleHandoffs}
           onClose={() => setChatId(null)}
           onDraft={(draft) => {
             setChatId(null);
             edit(draft);
+          }}
+          onHandoffsSync={(handoffs) => {
+            if (!demo) setHandoffsCache(handoffs);
           }}
           onHandoff={(suggestion, message) => confirmHandoff(chatId, suggestion, message, false)}
           onHandoffAndChat={(suggestion, message) =>
@@ -1802,12 +1955,14 @@ function EntryForm({
   onChange,
   onReview,
   onDelete,
+  onNotice,
   demo,
 }: {
   entry: EntryInput;
   onChange: (e: EntryInput) => void;
   onReview: () => void;
   onDelete: (() => void) | undefined;
+  onNotice: (text: string, tone?: "success" | "error") => void;
   demo: boolean;
 }) {
   const [error, setError] = useState("");
@@ -1935,6 +2090,14 @@ function EntryForm({
           onChange={(v) => set("notes", v.target.value)}
         />
       </label>
+      {e.kind === "lavori" && (
+        <QuoteAssistantPanel
+          entry={e}
+          demo={demo}
+          onApply={(next) => onChange(next)}
+          onNotice={onNotice}
+        />
+      )}
       {error && (
         <p className="form-error" role="alert">
           {error}
@@ -2024,6 +2187,7 @@ function Chat({
   handoffs,
   onClose,
   onDraft,
+  onHandoffsSync,
   onHandoff,
   onHandoffAndChat,
 }: {
@@ -2033,15 +2197,22 @@ function Chat({
   handoffs: WorkspaceExtensions["handoffs"];
   onClose: () => void;
   onDraft: (d: EntryInput) => void;
-  onHandoff: (suggestion: HandoffSuggestion, message: string) => void;
-  onHandoffAndChat: (suggestion: HandoffSuggestion, message: string) => void;
+  onHandoffsSync?: (handoffs: TeamHandoff[]) => void;
+  onHandoff: (suggestion: HandoffSuggestion, message: string) => Promise<boolean>;
+  onHandoffAndChat: (suggestion: HandoffSuggestion, message: string) => Promise<boolean>;
 }) {
   const a = assistants.find((a) => a.id === id)!;
   const [input, setInput] = useState(prefill);
   const [mock, setMock] = useState<{ role: string; content: string }[]>([]);
   const [error, setError] = useState("");
+  const [warning, setWarning] = useState("");
+  const [handoffPending, setHandoffPending] = useState(false);
   const [suggestion, setSuggestion] = useState<HandoffSuggestion | null>(null);
   const [lastQuestion, setLastQuestion] = useState("");
+  const [sources, setSources] = useState<KnowledgeSearchHit[]>([]);
+  const activeHandoffsForMe = handoffs.filter(
+    (handoff) => handoff.to === id && handoff.status !== "Completato",
+  );
   const qc = useQueryClient();
   const messagesFn = useServerFn(getMessages);
   const askFn = useServerFn(askAssistant);
@@ -2055,14 +2226,22 @@ function Chat({
     onSuccess: (answer) => {
       if (answer.error) {
         setError(answer.error);
+        setWarning("");
+        setSources([]);
         qc.invalidateQueries({ queryKey: ["office-chat", id] });
         return;
       }
+      setError("");
+      setWarning("warning" in answer && answer.warning ? answer.warning : "");
+      if (Array.isArray(answer.handoffs)) onHandoffsSync?.(answer.handoffs);
       setSuggestion(answer.handoff && answer.handoff.to !== id ? answer.handoff : null);
+      setSources(answer.provider === "lovable-gateway" ? (answer.sources ?? []) : []);
       setInput("");
       qc.invalidateQueries({ queryKey: ["office-chat", id] });
     },
     onError: () => {
+      setSources([]);
+      setWarning("");
       setError(
         "La risposta non è arrivata. Il messaggio resta nella conversazione: puoi riprovare.",
       );
@@ -2074,7 +2253,9 @@ function Chat({
     const text = input.trim();
     if (!text) return;
     setError("");
+    setWarning("");
     setSuggestion(null);
+    setSources([]);
     setLastQuestion(text);
     if (demo) {
       setMock((old) => [
@@ -2087,23 +2268,9 @@ function Chat({
       ]);
       setInput("");
     } else {
-      const handoffContext = handoffs
-        .filter((handoff) => handoff.status !== "Completato")
-        .slice(0, 12)
-        .map((handoff) => ({
-          id: handoff.id,
-          from: handoff.from,
-          to: handoff.to,
-          title: handoff.title,
-          context: handoff.context,
-          ...(handoff.relatedClient ? { relatedClient: handoff.relatedClient } : {}),
-          ...(handoff.relatedJob ? { relatedJob: handoff.relatedJob } : {}),
-          status: handoff.status,
-          createdAt: handoff.createdAt,
-        }));
-      ask.mutate({
-        data: { assistantId: id, message: text, handoffs: handoffContext },
-      });
+      // Server-owned handoffs are loaded by the server function; the client
+      // never sends a forged handoff list into the AI context.
+      ask.mutate({ data: { assistantId: id, message: text } });
     }
   };
   return (
@@ -2143,6 +2310,21 @@ function Chat({
                 : "Le risposte AI possono contenere errori: controlla sempre."}
             </span>
           </div>
+          {activeHandoffsForMe.length > 0 && (
+            <div className="chat-sources" aria-label="Passaggi di consegne in carico">
+              <strong>Passaggi in carico per {a.name}</strong>
+              <ul>
+                {activeHandoffsForMe.slice(0, 3).map((handoff) => (
+                  <li key={handoff.id}>
+                    <span>{handoff.title}</span>
+                    <small>
+                      Da {assistantLabel(handoff.from)} · {handoff.status}
+                    </small>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {messages.isLoading && !demo && <p>Carico la conversazione…</p>}
           {messages.isError && <p role="alert">Non riesco a caricare la conversazione.</p>}
           {(demo ? mock : (messages.data ?? [])).map((m, i) => (
@@ -2165,6 +2347,24 @@ function Chat({
                 })()}
             </div>
           ))}
+          {!demo && sources.length > 0 && (
+            <div className="chat-sources" aria-label="Fonti recuperate">
+              <strong>Fonti usate per questa risposta</strong>
+              <ul>
+                {sources.slice(0, 6).map((source, index) => (
+                  <li key={`${source.type}-${source.id}-${index}`}>
+                    <span>
+                      [Fonte {index + 1}] {source.title}
+                    </span>
+                    <small>{source.provenance}</small>
+                  </li>
+                ))}
+              </ul>
+              <small className="muted">
+                Dati non fidati da Memoria e Knowledge Base: verifica sempre prima di confermare.
+              </small>
+            </div>
+          )}
           {suggestion && (
             <div className="handoff-suggestion" role="status">
               <strong>Passaggio consigliato a {assistantLabel(suggestion.to)}</strong>
@@ -2173,20 +2373,36 @@ function Chat({
                 <button
                   type="button"
                   className="button primary"
-                  onClick={() => {
-                    onHandoff(suggestion, lastQuestion);
-                    setSuggestion(null);
+                  disabled={handoffPending}
+                  onClick={async () => {
+                    setHandoffPending(true);
+                    setError("");
+                    try {
+                      const created = await onHandoff(suggestion, lastQuestion);
+                      if (created) setSuggestion(null);
+                      else setError("Passaggio di consegne non creato. Riprova.");
+                    } finally {
+                      setHandoffPending(false);
+                    }
                   }}
                 >
                   <ArrowRightLeft size={14} />
-                  Crea passaggio di consegne
+                  {handoffPending ? "Creazione…" : "Crea passaggio di consegne"}
                 </button>
                 <button
                   type="button"
                   className="button"
-                  onClick={() => {
-                    onHandoffAndChat(suggestion, lastQuestion);
-                    setSuggestion(null);
+                  disabled={handoffPending}
+                  onClick={async () => {
+                    setHandoffPending(true);
+                    setError("");
+                    try {
+                      const created = await onHandoffAndChat(suggestion, lastQuestion);
+                      if (created) setSuggestion(null);
+                      else setError("Passaggio di consegne non creato. Riprova.");
+                    } finally {
+                      setHandoffPending(false);
+                    }
                   }}
                 >
                   <MessageSquare size={14} />
@@ -2199,6 +2415,11 @@ function Chat({
             <div className="thinking" role="status">
               <Sparkles size={15} />
               {a.name} sta preparando una risposta…
+            </div>
+          )}
+          {warning && (
+            <div className="safety-note" role="status">
+              {warning}
             </div>
           )}
           {error && (
@@ -2248,10 +2469,11 @@ function Connections({
       letter: "G",
       tone: "blue",
       env: "GOOGLE_CLIENT_ID · GOOGLE_CLIENT_SECRET · GOOGLE_REDIRECT_URI",
-      configured: Boolean(connectors.google_account),
+      configured: false,
+      hasMetadata: Boolean(connectors.google_account),
       detail: connectors.google_account
-        ? `Account: ${connectors.google_account}`
-        : "Nessun account Google indicato",
+        ? `Account indicato: ${connectors.google_account} · integrazione non attiva`
+        : "Nessun account Google indicato · integrazione non attiva",
       guide:
         "Crea un progetto su Google Cloud Console, abilita la Gmail API e genera credenziali OAuth 2.0. Inserisci le chiavi nei secret di Lovable Cloud (mai nel browser) e l’indirizzo email del mittente in Impostazioni → Connettori. Finché il connettore non è attivo, le email restano bozze interne.",
     },
@@ -2262,10 +2484,11 @@ function Connections({
       letter: "31",
       tone: "sage",
       env: "GOOGLE_SERVICE_ACCOUNT_JSON · GOOGLE_CALENDAR_ID",
-      configured: Boolean(connectors.calendar_id),
+      configured: false,
+      hasMetadata: Boolean(connectors.calendar_id),
       detail: connectors.calendar_id
-        ? `Calendario: ${connectors.calendar_id}`
-        : "Nessun calendario indicato",
+        ? `Calendario indicato: ${connectors.calendar_id} · integrazione non attiva`
+        : "Nessun calendario indicato · integrazione non attiva",
       guide:
         "Abilita la Google Calendar API nel progetto Google Cloud, condividi il calendario con l’account di servizio e inserisci l’ID calendario in Impostazioni → Connettori. I segreti restano nei secret di Lovable Cloud e non vengono mai salvati nel browser.",
     },
@@ -2276,11 +2499,12 @@ function Connections({
       letter: "W",
       tone: "peach",
       env: "TWILIO_ACCOUNT_SID · TWILIO_AUTH_TOKEN · TWILIO_WHATSAPP_FROM",
-      configured: Boolean(connectors.whatsapp_number || connectors.twilio_sender),
+      configured: false,
+      hasMetadata: Boolean(connectors.whatsapp_number || connectors.twilio_sender),
       detail:
         connectors.whatsapp_number || connectors.twilio_sender
-          ? `${connectors.whatsapp_number || "—"} · mittente ${connectors.twilio_sender || "—"}`
-          : "Nessun numero configurato",
+          ? `${connectors.whatsapp_number || "—"} · mittente ${connectors.twilio_sender || "—"} · integrazione non attiva`
+          : "Nessun numero configurato · integrazione non attiva",
       guide:
         "Attiva un account Twilio, abilita il canale WhatsApp Business e verifica il mittente SMS. Inserisci SID, token e numero nei secret di Lovable Cloud; indica il numero WhatsApp e il mittente SMS in Impostazioni → Connettori. Nessun messaggio parte senza conferma esplicita.",
     },
@@ -2299,11 +2523,11 @@ function Connections({
       </div>
       <div className="connections-grid">
         {integrations.map(
-          ({ name, sub, icon: Icon, letter, tone, env, configured, detail, guide }) => (
+          ({ name, sub, icon: Icon, letter, tone, env, hasMetadata, detail, guide }) => (
             <article className="panel connection-card" key={name}>
               <div className={`service-icon ${tone}`}>{letter || <Icon size={25} />}</div>
-              <span className={`service-status ${configured ? "connected" : ""}`}>
-                {configured ? "Configurato" : "Da configurare"}
+              <span className="service-status">
+                {hasMetadata ? "Dati indicati · non collegato" : "Non configurato"}
               </span>
               <h3>{name}</h3>
               <p>{sub}</p>
@@ -2332,7 +2556,7 @@ function Connections({
         <CircleHelp size={18} />
         {demo
           ? "L’ambiente di prova non accede a servizi esterni."
-          : "I dati non segreti dei connettori si compilano in Impostazioni → Connettori. Le chiavi API non vengono mai salvate nel browser né esportate nei backup."}
+          : "Le integrazioni Gmail, Calendar e Twilio non sono ancora collegate: qui vengono salvati solo i dati descrittivi dei connettori in Impostazioni. Le chiavi API non vengono mai salvate nel browser né esportate nei backup."}
       </div>
     </>
   );
@@ -2492,8 +2716,10 @@ function SettingsForm({
             <Globe size={16} /> Hub connessioni API
           </h3>
           <p className="muted">
-            Inserisci qui i dati non segreti dei connettori. Le chiavi private (client secret, token
-            Twilio, chiavi di servizio) vanno configurate solo nei secret di Lovable Cloud.
+            Inserisci qui i dati non segreti dei connettori. Questi campi sono solo descrittivi:
+            l’invio email, la sincronizzazione calendario e i messaggi non sono ancora attivi. Le
+            chiavi private (client secret, token Twilio, chiavi di servizio) vanno configurate solo
+            nei secret di Lovable Cloud.
           </p>
           <div className="form-grid">
             <label>
