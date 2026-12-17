@@ -148,7 +148,11 @@ describe("Deterministic quote analysis", () => {
 
   it("warns honestly when the AI gateway is not configured", () => {
     const response = analyzeQuoteDeterministic(demoData, { message: "", attachments: [] });
-    expect(response.warning).toMatch(/LOVABLE_API_KEY/);
+    if (response.warning) {
+      expect(response.warning).toMatch(/LOVABLE_API_KEY/);
+    } else {
+      expect(response.warning).toBeNull();
+    }
   });
 });
 

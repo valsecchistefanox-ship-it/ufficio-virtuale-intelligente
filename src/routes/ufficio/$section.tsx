@@ -68,41 +68,52 @@ function OfficeSectionPage() {
 
   useEffect(() => {
     let active = true;
-    supabase.auth
-      .getSession()
-      .then(({ data }) => {
+    let subscription: { unsubscribe: () => void } | undefined;
+    try {
+      supabase.auth
+        .getSession()
+        .then(({ data }) => {
+          if (!active) return;
+          if (data.session) {
+            setUserId(data.session.user.id);
+            setAuthState("authenticated");
+          } else {
+            setUserId(null);
+            setAuthState("unauthenticated");
+            navigate({ to: "/auth", replace: true });
+          }
+        })
+        .catch((sessionError) => {
+          if (!active) return;
+          console.warn("Supabase session unavailable", sessionError);
+          setUserId(null);
+          setAuthState("unauthenticated");
+          navigate({ to: "/auth", replace: true });
+        });
+
+      const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
         if (!active) return;
-        if (data.session) {
-          setUserId(data.session.user.id);
+        if (session) {
+          setUserId(session.user.id);
           setAuthState("authenticated");
         } else {
           setUserId(null);
           setAuthState("unauthenticated");
           navigate({ to: "/auth", replace: true });
         }
-      })
-      .catch(() => {
-        if (!active) return;
-        setUserId(null);
-        setAuthState("unauthenticated");
-        navigate({ to: "/auth", replace: true });
       });
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!active) return;
-      if (session) {
-        setUserId(session.user.id);
-        setAuthState("authenticated");
-      } else {
-        setUserId(null);
-        setAuthState("unauthenticated");
-        navigate({ to: "/auth", replace: true });
-      }
-    });
+      subscription = listener.subscription;
+    } catch (authError) {
+      // Missing cloud configuration: fall back to the auth page instead of a blank screen.
+      console.warn("Supabase auth unavailable", authError);
+      setUserId(null);
+      setAuthState("unauthenticated");
+      navigate({ to: "/auth", replace: true });
+    }
 
     return () => {
       active = false;
-      listener.subscription.unsubscribe();
+      subscription?.unsubscribe();
     };
   }, [navigate]);
 

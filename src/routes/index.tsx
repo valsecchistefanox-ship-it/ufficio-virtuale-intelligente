@@ -68,20 +68,25 @@ function Index() {
 
   useEffect(() => {
     let active = true;
-    supabase.auth
-      .getSession()
-      .then(({ data }) => {
-        if (active && data.session) {
-          navigate({
-            to: "/ufficio/$section",
-            params: { section: "panoramica" },
-            replace: true,
-          });
-        }
-      })
-      .catch(() => {
-        // Nessuna sessione disponibile: la landing resta visibile.
-      });
+    try {
+      supabase.auth
+        .getSession()
+        .then(({ data }) => {
+          if (active && data.session) {
+            navigate({
+              to: "/ufficio/$section",
+              params: { section: "panoramica" },
+              replace: true,
+            });
+          }
+        })
+        .catch(() => {
+          // Nessuna sessione disponibile: la landing resta visibile.
+        });
+    } catch (error) {
+      // Missing Supabase configuration: keep the landing page usable.
+      console.warn("Supabase session check unavailable", error);
+    }
     return () => {
       active = false;
     };

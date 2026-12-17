@@ -30,21 +30,34 @@ function AuthPage() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
+  const [cloudUnavailable, setCloudUnavailable] = useState(false);
+  const cloudMessage =
+    "Configurazione cloud in corso: l’accesso sarà disponibile appena Supabase sarà collegato. Puoi intanto esplorare la demo.";
 
   useEffect(() => {
     let active = true;
-    supabase.auth
-      .getSession()
-      .then(({ data }) => {
-        if (active && data.session) {
-          navigate({
-            to: "/ufficio/$section",
-            params: { section: "panoramica" },
-            replace: true,
-          });
-        }
-      })
-      .catch(() => {});
+    try {
+      supabase.auth
+        .getSession()
+        .then(({ data }) => {
+          if (active && data.session) {
+            navigate({
+              to: "/ufficio/$section",
+              params: { section: "panoramica" },
+              replace: true,
+            });
+          }
+        })
+        .catch((sessionError) => {
+          if (!active) return;
+          console.warn("Supabase session check unavailable", sessionError);
+          setCloudUnavailable(true);
+        });
+    } catch (sessionError) {
+      // Missing Supabase configuration must not crash the auth page.
+      console.warn("Supabase session check unavailable", sessionError);
+      setCloudUnavailable(true);
+    }
     return () => {
       active = false;
     };
@@ -91,6 +104,10 @@ function AuthPage() {
           );
         }
       }
+    } catch (authError) {
+      console.warn("Supabase auth unavailable", authError);
+      setCloudUnavailable(true);
+      setError("Configurazione cloud in corso: riprova tra poco.");
     } finally {
       setPending(false);
     }
@@ -117,6 +134,10 @@ function AuthPage() {
           replace: true,
         });
       }
+    } catch (oauthError) {
+      console.warn("Supabase OAuth unavailable", oauthError);
+      setCloudUnavailable(true);
+      setError("Configurazione cloud in corso: riprova tra poco.");
     } finally {
       setPending(false);
     }
@@ -149,6 +170,13 @@ function AuthPage() {
           <h1>{mode === "login" ? "Accedi al tuo ufficio" : "Crea il tuo ufficio privato"}</h1>
           <p>Ogni account dispone di un archivio separato e protetto in Lovable Cloud.</p>
         </div>
+
+        {cloudUnavailable && (
+          <div className="notice" role="status">
+            <ShieldCheck size={16} />
+            <span>{cloudMessage}</span>
+          </div>
+        )}
 
         <button
           type="button"

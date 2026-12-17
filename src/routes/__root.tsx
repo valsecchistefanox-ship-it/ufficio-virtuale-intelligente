@@ -133,22 +133,29 @@ function RootComponent() {
   const router = useRouter();
   useEffect(() => {
     let activeUserId: string | null = null;
-    const { data } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!["SIGNED_IN", "SIGNED_OUT", "USER_UPDATED"].includes(event)) return;
-      const nextUserId = session?.user?.id ?? null;
-      if (
-        event === "SIGNED_OUT" ||
-        (activeUserId !== null && nextUserId !== null && activeUserId !== nextUserId)
-      ) {
-        // Never keep cached office data when the session ends or changes account.
-        queryClient.clear();
-      } else {
-        queryClient.invalidateQueries();
-      }
-      activeUserId = nextUserId;
-      router.invalidate();
-    });
-    return () => data.subscription.unsubscribe();
+    let subscription: { unsubscribe: () => void } | undefined;
+    try {
+      const { data } = supabase.auth.onAuthStateChange((event, session) => {
+        if (!["SIGNED_IN", "SIGNED_OUT", "USER_UPDATED"].includes(event)) return;
+        const nextUserId = session?.user?.id ?? null;
+        if (
+          event === "SIGNED_OUT" ||
+          (activeUserId !== null && nextUserId !== null && activeUserId !== nextUserId)
+        ) {
+          // Never keep cached office data when the session ends or changes account.
+          queryClient.clear();
+        } else {
+          queryClient.invalidateQueries();
+        }
+        activeUserId = nextUserId;
+        router.invalidate();
+      });
+      subscription = data.subscription;
+    } catch (error) {
+      // Missing cloud configuration must never blank the whole app.
+      console.warn("Supabase auth listener unavailable", error);
+    }
+    return () => subscription?.unsubscribe();
   }, [router, queryClient]);
 
   return (
