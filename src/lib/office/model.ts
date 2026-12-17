@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { emptyCompanyProfile, type CompanyProfile } from "./company-profile";
 import secretary from "@/office-skills/segreteria.skill.md?raw";
 import sales from "@/office-skills/commerciale.skill.md?raw";
 import accounting from "@/office-skills/amministrazione.skill.md?raw";
@@ -204,6 +205,7 @@ export type Settings = {
   owner_name: string;
   email: string;
   phone: string;
+  profile: CompanyProfile;
 };
 export type OfficeData = {
   items: Record<Kind, Entry[]>;
@@ -218,6 +220,7 @@ export const baseSettings: Settings = {
   owner_name: "Stefano",
   email: "",
   phone: "",
+  profile: emptyCompanyProfile(),
 };
 export const querySchema = z.object({ q: z.string().optional(), page: z.number().optional() });
 export const pageNumber = (p?: number) => Math.max(1, Math.min(10000, Math.floor(p || 1)));

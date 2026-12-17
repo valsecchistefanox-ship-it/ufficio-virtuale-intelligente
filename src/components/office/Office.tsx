@@ -43,6 +43,9 @@ import {
   FolderKanban,
   ArrowRightLeft,
   AlertTriangle,
+  Landmark,
+  Globe,
+  Inbox,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -603,6 +606,11 @@ export function Office({
     .filter((a) => demo || a.date === today)
     .sort((a, b) => a.time.localeCompare(b.time));
   const alerts = analyzeOfficeAlerts(office, today);
+  const listEntries = isKind(section)
+    ? demo
+      ? office.items[section].filter((e) => matchesEntryQuery(e, q))
+      : office.items[section]
+    : [];
   const printJob = (job: Entry) => {
     const client = findClientForEntry(office, job);
     const html = buildQuotePrintHtml(office, job, client);
@@ -727,10 +735,12 @@ export function Office({
             <strong>{titles[section]}</strong>
           </div>
           <div className="top-actions">
-            <span className="prototype-label">
-              <span />
-              Prototipo
-            </span>
+            {demo && (
+              <span className="prototype-label">
+                <span />
+                Ambiente demo
+              </span>
+            )}
             <button
               className="icon-button"
               aria-label="Apri promemoria"
@@ -1061,12 +1071,21 @@ export function Office({
                     Tutti i lavori <ArrowRight size={15} />
                   </OfficeLink>
                 </div>
-                <EntryTable
-                  entries={office.items.lavori.slice(0, 4)}
-                  kind="lavori"
-                  onEdit={edit}
-                  onPrintJob={printJob}
-                />
+                {office.items.lavori.length === 0 ? (
+                  <ListEmptyState
+                    kind="lavori"
+                    compact
+                    onCreate={() => newItem("lavori")}
+                    onAsk={() => chat("marta", emptyStateAsk.lavori)}
+                  />
+                ) : (
+                  <EntryTable
+                    entries={office.items.lavori.slice(0, 4)}
+                    kind="lavori"
+                    onEdit={edit}
+                    onPrintJob={printJob}
+                  />
+                )}
               </section>
               <section className="ask-banner">
                 <div className="ask-symbol">
@@ -1153,19 +1172,32 @@ export function Office({
                 </div>
               )}
               <section className="panel list-panel">
-                <EntryTable
-                  entries={
-                    demo
-                      ? office.items[section].filter((e) => matchesEntryQuery(e, q))
-                      : office.items[section]
-                  }
-                  kind={section}
-                  onEdit={edit}
-                  onOpenDossier={
-                    section === "clienti" ? (c: Entry) => setDossierClient(c) : undefined
-                  }
-                  onPrintJob={section === "lavori" ? printJob : undefined}
-                />
+                {listEntries.length === 0 ? (
+                  <ListEmptyState
+                    kind={section}
+                    onCreate={() => newItem(section)}
+                    onAsk={() => {
+                      const prompt = emptyStateAsk[section];
+                      const target: AssistantId =
+                        section === "fatture"
+                          ? "elena"
+                          : section === "lavori" || section === "listino"
+                            ? "marta"
+                            : "sofia";
+                      chat(target, prompt);
+                    }}
+                  />
+                ) : (
+                  <EntryTable
+                    entries={listEntries}
+                    kind={section}
+                    onEdit={edit}
+                    onOpenDossier={
+                      section === "clienti" ? (c: Entry) => setDossierClient(c) : undefined
+                    }
+                    onPrintJob={section === "lavori" ? printJob : undefined}
+                  />
+                )}
               </section>
               {!demo && (
                 <div className="pagination">
@@ -1267,10 +1299,12 @@ export function Office({
               onRestoreBackup={restoreBackup}
             />
           )}
-          {section === "collegamenti" && <Connections demo={demo} onExplain={setNotice} />}
+          {section === "collegamenti" && (
+            <Connections demo={demo} settings={office.settings} onExplain={setNotice} />
+          )}
           {section === "impostazioni" && (
             <SettingsForm
-              key={`${office.settings.name}:${office.settings.sector}:${office.settings.owner_name}:${office.settings.email}:${office.settings.phone}`}
+              key={`${office.settings.name}:${office.settings.sector}:${office.settings.owner_name}:${office.settings.email}:${office.settings.phone}:${JSON.stringify(office.settings.profile)}`}
               settings={office.settings}
               pending={settingsSaving.isPending}
               onSave={(s) => {
@@ -1533,6 +1567,83 @@ function AssistantCard({
     </article>
   );
 }
+const emptyStateAsk: Record<Kind, string> = {
+  clienti: "Aiutami a inserire il primo cliente con i suoi recapiti.",
+  lavori: "Aiutami a preparare il primo preventivo per un cliente.",
+  listino: "Aiutami a inserire le prime voci del listino prezzi.",
+  agenda: "Aiutami a pianificare il primo appuntamento o sopralluogo.",
+  fatture: "Aiutami a registrare la prima fattura da incassare.",
+  email: "Aiutami a preparare la prima bozza email per un cliente.",
+};
+
+const emptyStateCopy: Record<Kind, { title: string; text: string; action: string }> = {
+  clienti: {
+    title: "Nessun cliente registrato",
+    text: "Clicca + per inserire il primo cliente oppure chiedi all’assistente di preparare la scheda.",
+    action: "Inserisci il primo cliente",
+  },
+  lavori: {
+    title: "Nessun preventivo o ordine",
+    text: "Crea il primo preventivo: potrai seguirlo dall’invio fino alla posa e all’incasso.",
+    action: "Crea il primo preventivo",
+  },
+  listino: {
+    title: "Listino prezzi vuoto",
+    text: "Aggiungi le voci di prezzo più usate per comporre i preventivi in pochi secondi.",
+    action: "Aggiungi la prima voce",
+  },
+  agenda: {
+    title: "Agenda vuota",
+    text: "Pianifica il primo sopralluogo, rilievo o appuntamento con un cliente.",
+    action: "Pianifica un appuntamento",
+  },
+  fatture: {
+    title: "Nessuna fattura registrata",
+    text: "Registra la prima fattura da incassare per tenere sotto controllo scadenze e incassi.",
+    action: "Registra la prima fattura",
+  },
+  email: {
+    title: "Nessuna bozza email",
+    text: "Prepara la prima bozza: resta nel tuo ufficio finché non decidi tu di inviarla.",
+    action: "Prepara la prima bozza",
+  },
+};
+
+function ListEmptyState({
+  kind,
+  onCreate,
+  onAsk,
+  compact = false,
+}: {
+  kind: Kind;
+  onCreate: () => void;
+  onAsk: () => void;
+  compact?: boolean;
+}) {
+  const copy = emptyStateCopy[kind];
+  return (
+    <div className={`empty-state ${compact ? "compact" : ""}`}>
+      <span className="empty-state-icon">
+        <Inbox size={26} />
+      </span>
+      <div>
+        <h3>{copy.title}</h3>
+        <p>{copy.text}</p>
+        <div className="empty-state-actions">
+          <button type="button" className="button primary" onClick={onCreate}>
+            <Plus size={16} />
+            {copy.action}
+          </button>
+          <button type="button" className="button" onClick={onAsk}>
+            <Sparkles size={16} />
+            Chiedi all’assistente
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function EntryTable({
   entries,
   kind,
@@ -2119,102 +2230,109 @@ function Chat({
     </div>
   );
 }
-function Connections({ demo, onExplain }: { demo: boolean; onExplain: (s: string) => void }) {
+function Connections({
+  demo,
+  settings,
+  onExplain,
+}: {
+  demo: boolean;
+  settings: OfficeData["settings"];
+  onExplain: (s: string) => void;
+}) {
+  const connectors = settings.profile.connectors;
+  const integrations = [
+    {
+      name: "Google Workspace / Gmail API",
+      sub: "Bozze ed email dal tuo account aziendale",
+      icon: Mail,
+      letter: "G",
+      tone: "blue",
+      env: "GOOGLE_CLIENT_ID · GOOGLE_CLIENT_SECRET · GOOGLE_REDIRECT_URI",
+      configured: Boolean(connectors.google_account),
+      detail: connectors.google_account
+        ? `Account: ${connectors.google_account}`
+        : "Nessun account Google indicato",
+      guide:
+        "Crea un progetto su Google Cloud Console, abilita la Gmail API e genera credenziali OAuth 2.0. Inserisci le chiavi nei secret di Lovable Cloud (mai nel browser) e l’indirizzo email del mittente in Impostazioni → Connettori. Finché il connettore non è attivo, le email restano bozze interne.",
+    },
+    {
+      name: "Google Calendar API",
+      sub: "Appuntamenti e disponibilità sincronizzati",
+      icon: CalendarDays,
+      letter: "31",
+      tone: "sage",
+      env: "GOOGLE_SERVICE_ACCOUNT_JSON · GOOGLE_CALENDAR_ID",
+      configured: Boolean(connectors.calendar_id),
+      detail: connectors.calendar_id
+        ? `Calendario: ${connectors.calendar_id}`
+        : "Nessun calendario indicato",
+      guide:
+        "Abilita la Google Calendar API nel progetto Google Cloud, condividi il calendario con l’account di servizio e inserisci l’ID calendario in Impostazioni → Connettori. I segreti restano nei secret di Lovable Cloud e non vengono mai salvati nel browser.",
+    },
+    {
+      name: "WhatsApp Business / SMS Twilio",
+      sub: "Promemoria e comunicazioni ai clienti",
+      icon: Phone,
+      letter: "W",
+      tone: "peach",
+      env: "TWILIO_ACCOUNT_SID · TWILIO_AUTH_TOKEN · TWILIO_WHATSAPP_FROM",
+      configured: Boolean(connectors.whatsapp_number || connectors.twilio_sender),
+      detail:
+        connectors.whatsapp_number || connectors.twilio_sender
+          ? `${connectors.whatsapp_number || "—"} · mittente ${connectors.twilio_sender || "—"}`
+          : "Nessun numero configurato",
+      guide:
+        "Attiva un account Twilio, abilita il canale WhatsApp Business e verifica il mittente SMS. Inserisci SID, token e numero nei secret di Lovable Cloud; indica il numero WhatsApp e il mittente SMS in Impostazioni → Connettori. Nessun messaggio parte senza conferma esplicita.",
+    },
+  ];
   return (
     <>
       <div className="connection-intro">
         <ShieldCheck size={22} />
         <div>
-          <h3>Ogni ufficio, i propri account.</h3>
+          <h3>Hub connessioni API</h3>
           <p>
-            Posta e calendari personali restano separati per cliente. Nessun account condiviso tra
-            gli uffici.
+            Ogni ufficio usa i propri account: posta, calendario e canali restano separati tra
+            aziende. Le chiavi private risiedono solo nei secret di Lovable Cloud.
           </p>
         </div>
       </div>
       <div className="connections-grid">
-        {[
-          {
-            name: "Gmail",
-            sub: "Email e bozze personali",
-            icon: Mail,
-            letter: "G",
-            tone: "blue",
-            note: "Configurazione Google necessaria",
-          },
-          {
-            name: "Google Calendar",
-            sub: "Appuntamenti e disponibilità",
-            icon: CalendarDays,
-            letter: "31",
-            tone: "sage",
-            note: "Configurazione Google necessaria",
-          },
-          {
-            name: "Microsoft 365",
-            sub: "Outlook e calendario Microsoft",
-            icon: Mail,
-            letter: "M",
-            tone: "blue",
-            note: "Integrazione da attivare",
-          },
-          {
-            name: "Telefono",
-            sub: "Chiamate dai recapiti dei clienti",
-            icon: Phone,
-            letter: "",
-            tone: "peach",
-            note: "Apri il numero nella tua app Telefono",
-          },
-          {
-            name: "Apple / iCloud",
-            sub: "Posta e calendario Apple",
-            icon: CalendarDays,
-            letter: "",
-            tone: "neutral",
-            note: "Integrazione da sviluppare",
-          },
-          {
-            name: "Altri strumenti",
-            sub: "Un ufficio adatto alla tua attività",
-            icon: Plug,
-            letter: "",
-            tone: "lavender",
-            note: "Personalizzazione su richiesta",
-          },
-        ].map(({ name, sub, icon: Icon, letter, tone, note }) => (
-          <article className="panel connection-card" key={name}>
-            <div className={`service-icon ${tone}`}>{letter || <Icon size={25} />}</div>
-            <span className="service-status">
-              {name === "Telefono" ? "Link disponibili" : "Non collegato"}
-            </span>
-            <h3>{name}</h3>
-            <p>{sub}</p>
-            <small>{note}</small>
-            <button
-              className="button"
-              onClick={() =>
-                onExplain(
-                  name === "Telefono"
-                    ? "Nella scheda cliente inserisci il numero. Toccalo dall’elenco per aprire la tua app Telefono. Non leggiamo cronologia, SMS o contatti del dispositivo."
-                    : name === "Gmail" || name === "Google Calendar"
-                      ? "Il collegamento personale Google non è attivo: manca l’applicazione OAuth. Per il prototipo puoi usare archivi e bozze interne. La configurazione va completata prima dell’accesso reale a Google."
-                      : `L’accesso a ${name} non è attivo in questo prototipo. Il tuo ufficio resta indipendente dal fornitore.`,
-                )
-              }
-            >
-              {name === "Telefono" ? "Come usare il telefono" : "Dettagli configurazione"}
-              <ArrowUpRight size={15} />
-            </button>
-          </article>
-        ))}
+        {integrations.map(
+          ({ name, sub, icon: Icon, letter, tone, env, configured, detail, guide }) => (
+            <article className="panel connection-card" key={name}>
+              <div className={`service-icon ${tone}`}>{letter || <Icon size={25} />}</div>
+              <span className={`service-status ${configured ? "connected" : ""}`}>
+                {configured ? "Configurato" : "Da configurare"}
+              </span>
+              <h3>{name}</h3>
+              <p>{sub}</p>
+              <dl className="connector-config">
+                <dt>Stato</dt>
+                <dd>{detail}</dd>
+                <dt>Secret server</dt>
+                <dd>
+                  <code>{env}</code>
+                </dd>
+              </dl>
+              <div className="connector-actions">
+                <button className="button" onClick={() => onExplain(guide)}>
+                  Guida configurazione
+                  <ArrowUpRight size={15} />
+                </button>
+                <OfficeLink demo={demo} section="impostazioni" className="text-link">
+                  Apri campi connettori <ArrowRight size={14} />
+                </OfficeLink>
+              </div>
+            </article>
+          ),
+        )}
       </div>
       <div className="fiscal-notice">
         <CircleHelp size={18} />
         {demo
-          ? "La demo non accede a servizi esterni."
-          : "L’accesso Google per entrare nell’ufficio non autorizza la lettura di Gmail o Calendar."}{" "}
-        I collegamenti esterni sono da completare.
+          ? "L’ambiente di prova non accede a servizi esterni."
+          : "I dati non segreti dei connettori si compilano in Impostazioni → Connettori. Le chiavi API non vengono mai salvate nel browser né esportate nei backup."}
       </div>
     </>
   );
@@ -2229,11 +2347,22 @@ function SettingsForm({
   onSave: (s: OfficeData["settings"]) => void;
 }) {
   const [s, setS] = useState(settings);
+  const profile = s.profile;
+  const patchProfile = (patch: Partial<OfficeData["settings"]["profile"]>) =>
+    setS({ ...s, profile: { ...s.profile, ...patch } });
+  const patchConnectors = (patch: Partial<OfficeData["settings"]["profile"]["connectors"]>) =>
+    setS({
+      ...s,
+      profile: { ...s.profile, connectors: { ...s.profile.connectors, ...patch } },
+    });
   return (
     <div className="settings-layout">
       <section className="panel settings-panel">
-        <h2>Un ufficio che ti somiglia</h2>
-        <p>Queste informazioni appartengono soltanto al tuo spazio di lavoro.</p>
+        <h2>Dati azienda e configurazione</h2>
+        <p>
+          Queste informazioni appartengono soltanto al tuo spazio di lavoro e compaiono sui
+          documenti.
+        </p>
         <form
           className="office-form"
           onSubmit={(e) => {
@@ -2241,13 +2370,52 @@ function SettingsForm({
             onSave(s);
           }}
         >
+          <h3 className="settings-section-title">
+            <Building2 size={16} /> Anagrafica azienda
+          </h3>
+          <div className="form-grid">
+            <label>
+              Ragione sociale *
+              <input
+                required
+                maxLength={80}
+                value={s.name}
+                onChange={(e) => setS({ ...s, name: e.target.value })}
+              />
+            </label>
+            <label>
+              Referente
+              <input
+                maxLength={80}
+                value={s.owner_name}
+                onChange={(e) => setS({ ...s, owner_name: e.target.value })}
+              />
+            </label>
+          </div>
+          <div className="form-grid">
+            <label>
+              P.IVA / Codice fiscale
+              <input
+                maxLength={40}
+                value={profile.vat}
+                onChange={(e) => patchProfile({ vat: e.target.value })}
+              />
+            </label>
+            <label>
+              Sigla o logo
+              <input
+                maxLength={16}
+                value={profile.logo}
+                onChange={(e) => patchProfile({ logo: e.target.value })}
+              />
+            </label>
+          </div>
           <label>
-            Nome dell’ufficio
+            Indirizzo sede
             <input
-              required
-              maxLength={80}
-              value={s.name}
-              onChange={(e) => setS({ ...s, name: e.target.value })}
+              maxLength={300}
+              value={profile.address}
+              onChange={(e) => patchProfile({ address: e.target.value })}
             />
           </label>
           <label>
@@ -2256,20 +2424,20 @@ function SettingsForm({
               required
               maxLength={200}
               value={s.sector}
+              list="sector-options"
               onChange={(e) => setS({ ...s, sector: e.target.value })}
             />
-          </label>
-          <label>
-            Il tuo nome
-            <input
-              maxLength={80}
-              value={s.owner_name}
-              onChange={(e) => setS({ ...s, owner_name: e.target.value })}
-            />
+            <datalist id="sector-options">
+              <option value="Serramenti e infissi" />
+              <option value="Porte e portoni" />
+              <option value="Box doccia e vetro" />
+              <option value="Carpenteria generica" />
+              <option value="Servizi e installazioni" />
+            </datalist>
           </label>
           <div className="form-grid">
             <label>
-              Email aziendale
+              Email istituzionale
               <input
                 type="email"
                 maxLength={200}
@@ -2278,7 +2446,7 @@ function SettingsForm({
               />
             </label>
             <label>
-              Telefono aziendale
+              Telefono / WhatsApp
               <input
                 type="tel"
                 maxLength={60}
@@ -2287,26 +2455,118 @@ function SettingsForm({
               />
             </label>
           </div>
+
+          <h3 className="settings-section-title">
+            <Landmark size={16} /> Dati fiscali e documenti
+          </h3>
+          <label>
+            IBAN
+            <input
+              maxLength={34}
+              value={profile.iban}
+              onChange={(e) => patchProfile({ iban: e.target.value })}
+              placeholder="IT60 X054 2811 1010 0000 0123 456"
+            />
+          </label>
+          <label>
+            Condizioni di pagamento predefinite
+            <input
+              maxLength={300}
+              value={profile.payment_terms}
+              onChange={(e) => patchProfile({ payment_terms: e.target.value })}
+              placeholder="Es. Acconto 30% alla conferma, saldo alla consegna"
+            />
+          </label>
+          <label>
+            Diciture per fatture e preventivi
+            <textarea
+              rows={4}
+              maxLength={1000}
+              value={profile.document_notes}
+              onChange={(e) => patchProfile({ document_notes: e.target.value })}
+              placeholder="Es. Sopralluogo e posa inclusi entro 30 km. Materiali con garanzia 5 anni."
+            />
+          </label>
+
+          <h3 className="settings-section-title">
+            <Globe size={16} /> Hub connessioni API
+          </h3>
           <p className="muted">
-            Nome, settore e recapiti compaiono nelle stampe dei preventivi. Sono salvati nel tuo
-            spazio personale e non vengono condivisi con altri account.
+            Inserisci qui i dati non segreti dei connettori. Le chiavi private (client secret, token
+            Twilio, chiavi di servizio) vanno configurate solo nei secret di Lovable Cloud.
+          </p>
+          <div className="form-grid">
+            <label>
+              Google Workspace / Gmail · account
+              <input
+                type="email"
+                maxLength={200}
+                value={profile.connectors.google_account}
+                onChange={(e) => patchConnectors({ google_account: e.target.value })}
+                placeholder="ufficio@azienda.it"
+              />
+            </label>
+            <label>
+              Google Calendar · ID calendario
+              <input
+                maxLength={200}
+                value={profile.connectors.calendar_id}
+                onChange={(e) => patchConnectors({ calendar_id: e.target.value })}
+                placeholder="primary oppure id@group.calendar.google.com"
+              />
+            </label>
+          </div>
+          <div className="form-grid">
+            <label>
+              WhatsApp Business · numero
+              <input
+                type="tel"
+                maxLength={40}
+                value={profile.connectors.whatsapp_number}
+                onChange={(e) => patchConnectors({ whatsapp_number: e.target.value })}
+                placeholder="+39 333 000 0000"
+              />
+            </label>
+            <label>
+              Twilio · mittente SMS
+              <input
+                maxLength={40}
+                value={profile.connectors.twilio_sender}
+                onChange={(e) => patchConnectors({ twilio_sender: e.target.value })}
+                placeholder="Es. UfficioRossi"
+              />
+            </label>
+          </div>
+          <div className="connector-env-list">
+            <span>Secret server supportati:</span>
+            <code>GOOGLE_CLIENT_ID</code>
+            <code>GOOGLE_CLIENT_SECRET</code>
+            <code>GOOGLE_SERVICE_ACCOUNT_JSON</code>
+            <code>TWILIO_ACCOUNT_SID</code>
+            <code>TWILIO_AUTH_TOKEN</code>
+          </div>
+
+          <p className="muted">
+            I dati aziendali vengono usati in preventivi, stampe e documenti del tuo ufficio. Sono
+            salvati nel tuo spazio personale e non vengono condivisi con altri account.
           </p>
           <button className="button primary" disabled={pending}>
             <Check size={16} />
-            {pending ? "Salvataggio…" : "Salva ufficio"}
+            {pending ? "Salvataggio…" : "Salva configurazione"}
           </button>
         </form>
       </section>
       <section className="panel settings-note">
         <ShieldCheck size={26} />
-        <h3>Pronto per essere personalizzato.</h3>
+        <h3>Dati protetti e isolati per azienda.</h3>
         <p>
-          Nome, settore e istruzioni delle impiegate possono cambiare da cliente a cliente. Ogni
-          account ha archivi separati.
+          Ogni account dispone di archivi separati protetti da Row Level Security. Clienti,
+          preventivi, agenda, fatture e impostazioni non sono visibili agli altri utenti.
         </p>
         <p>
-          Questa è una prima versione da provare: gestione di team condivisi, abbonamenti
-          commerciali e integrazioni esterne complete non sono ancora attivi.
+          Le impiegate AI usano solo il contesto della tua azienda e non salvano né inviano nulla
+          senza la tua conferma esplicita. Le integrazioni esterne vanno attivate con le guide nella
+          sezione Collegamenti.
         </p>
       </section>
     </div>

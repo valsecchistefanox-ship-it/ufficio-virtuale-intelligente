@@ -2291,3 +2291,386 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* --- Production landing & onboarding --- */
+.landing-nav {
+  display: flex;
+  gap: 1.4rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.landing-nav a {
+  color: #4f5560;
+  text-decoration: none;
+}
+
+.landing-nav a:hover {
+  color: #1f4b3b;
+}
+
+.landing-trust {
+  margin-top: 1.4rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.4rem;
+  font-size: 0.82rem;
+  color: #4f5560;
+}
+
+.landing-trust span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.landing-features,
+.landing-team {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+  margin-top: 2.4rem;
+}
+
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.feature-card {
+  padding: 1.2rem;
+}
+
+.feature-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.75rem;
+  background: #ebf3ef;
+  color: #1f4b3b;
+}
+
+.feature-card h3 {
+  margin: 0.75rem 0 0.3rem;
+  font-size: 1rem;
+}
+
+.feature-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  color: #4f5560;
+}
+
+.landing-band {
+  margin-top: 2.4rem;
+  padding: 1.5rem;
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  background: #f4f7f5;
+  border: 1px solid #d2e4db;
+}
+
+.landing-band svg {
+  color: #1f4b3b;
+  flex-shrink: 0;
+}
+
+.landing-band h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.landing-band p {
+  margin: 0.35rem 0 0;
+  font-size: 0.9rem;
+  color: #4f5560;
+  line-height: 1.55;
+}
+
+.landing-cta-final {
+  margin-top: 1.6rem;
+  padding: 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2rem;
+}
+
+.landing-cta-final h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.landing-cta-final p {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+  color: #4f5560;
+}
+
+.landing-footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.landing-discreet {
+  color: #6b7280;
+  font-size: 0.78rem;
+  text-decoration: underline;
+  margin-left: 0.6rem;
+}
+
+.onboarding-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1rem;
+  background: #f6f5f1;
+}
+
+.onboarding-card {
+  width: min(760px, 100%);
+  padding: 1.8rem;
+}
+
+.onboarding-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.onboarding-step-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #5b616c;
+  background: #f3f1ea;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+}
+
+.wizard-progress {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.4rem;
+  margin: 1.1rem 0 1.4rem;
+}
+
+.wizard-progress span {
+  height: 5px;
+  border-radius: 999px;
+  background: #e5e2d9;
+}
+
+.wizard-progress span.done {
+  background: #1f4b3b;
+}
+
+.onboarding-title {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  margin-bottom: 0.6rem;
+}
+
+.onboarding-title svg {
+  color: #1f4b3b;
+  margin-top: 0.2rem;
+  flex-shrink: 0;
+}
+
+.onboarding-title h1 {
+  margin: 0;
+  font-size: 1.35rem;
+}
+
+.onboarding-title p {
+  margin: 0.25rem 0 0;
+  font-size: 0.9rem;
+  color: #4f5560;
+}
+
+.onboarding-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.8rem;
+  margin-top: 0.6rem;
+}
+
+.onboarding-skip {
+  display: inline-block;
+  margin-top: 0.9rem;
+  font-size: 0.82rem;
+}
+
+.sector-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.sector-card {
+  position: relative;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.9rem 1rem;
+  border-radius: 0.85rem;
+  border: 1px solid #e3e0d7;
+  background: #fbfaf7;
+  cursor: pointer;
+  color: inherit;
+}
+
+.sector-card strong {
+  font-size: 0.95rem;
+}
+
+.sector-card span {
+  font-size: 0.82rem;
+  color: #5b616c;
+}
+
+.sector-card svg {
+  position: absolute;
+  top: 0.7rem;
+  right: 0.7rem;
+  color: #1f4b3b;
+}
+
+.sector-card.active {
+  border-color: #1f4b3b;
+  background: #ebf3ef;
+}
+
+.settings-section-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 1rem 0 0.2rem;
+  font-size: 0.95rem;
+  color: #1f4b3b;
+}
+
+.connector-config {
+  margin: 0.2rem 0 0.6rem;
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+}
+
+.connector-config dt {
+  color: #6b7280;
+  font-weight: 600;
+}
+
+.connector-config dd {
+  margin: 0 0 0.4rem;
+  color: #33383f;
+  word-break: break-word;
+}
+
+.connector-config code,
+.connector-env-list code {
+  background: #f3f1ea;
+  border-radius: 0.4rem;
+  padding: 0.1rem 0.35rem;
+  font-size: 0.74rem;
+}
+
+.connector-actions {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.connector-env-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 0.78rem;
+  color: #5b616c;
+  margin: 0.4rem 0;
+}
+
+.service-status.connected {
+  background: #ebf3ef;
+  color: #1f4b3b;
+}
+
+.empty-state {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  padding: 1.5rem;
+  border-radius: 0.95rem;
+  background: #fbfaf7;
+  border: 1px dashed #ddd9cd;
+}
+
+.empty-state.compact {
+  padding: 1.1rem;
+}
+
+.empty-state-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 0.85rem;
+  background: #ebf3ef;
+  color: #1f4b3b;
+  flex-shrink: 0;
+}
+
+.empty-state h3 {
+  margin: 0;
+  font-size: 1.02rem;
+}
+
+.empty-state p {
+  margin: 0.3rem 0 0.8rem;
+  font-size: 0.9rem;
+  color: #4f5560;
+  max-width: 60ch;
+}
+
+.empty-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+@media (max-width: 900px) {
+  .landing-nav {
+    display: none;
+  }
+
+  .feature-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .feature-grid,
+  .sector-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .landing-cta-final {
+    align-items: flex-start;
+  }
+}

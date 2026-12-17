@@ -12,6 +12,11 @@ import {
   type Kind,
 } from "./office/model";
 import { isMissingColumnError, PROPOSAL_COLUMN_HINT } from "./office/db-errors";
+import {
+  COMPANY_PROFILE_SKILL_ID,
+  companyProfileSchema,
+  serializeCompanyProfile,
+} from "./office/company-profile";
 
 const handoffContextSchema = z.object({
   id: z.string().min(1).max(80),
@@ -277,13 +282,23 @@ export const saveSettings = createServerFn({ method: "POST" })
       owner_name: z.string().max(80),
       email: z.union([z.email(), z.literal("")]),
       phone: z.string().max(60),
+      profile: companyProfileSchema.optional(),
     }),
   )
   .handler(async ({ data, context }) => {
+    const { profile, ...core } = data;
     const { error } = await context.supabase
       .from("office_settings")
-      .upsert({ ...data, user_id: context.userId });
+      .upsert({ ...core, user_id: context.userId });
     if (error) throw error;
+    if (profile) {
+      const { error: profileError } = await context.supabase.from("assistant_skills").upsert({
+        user_id: context.userId,
+        assistant_id: COMPANY_PROFILE_SKILL_ID,
+        content: serializeCompanyProfile(profile),
+      });
+      if (profileError) throw profileError;
+    }
     return { ok: true };
   });
 export const getMessages = createServerFn({ method: "GET" })

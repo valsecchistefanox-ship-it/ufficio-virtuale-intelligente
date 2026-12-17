@@ -131,12 +131,19 @@ class FakeQuery implements PromiseLike<QueryResult> {
 
 class FakeDb {
   private readonly records: Record<string, Row[]>;
+  private readonly skillsRows: Row[];
+  private readonly settingsRow: Row | null;
 
-  constructor(counts: Partial<Record<Kind, number>>) {
+  constructor(
+    counts: Partial<Record<Kind, number>>,
+    extras: { skills?: Row[]; settings?: Row | null } = {},
+  ) {
     this.records = {};
     for (const kind of Object.keys(tables) as Kind[]) {
       this.records[tables[kind]] = makeRows(kind, counts[kind] ?? 0);
     }
+    this.skillsRows = extras.skills ?? [];
+    this.settingsRow = extras.settings ?? null;
   }
 
   from(table: string) {
@@ -167,10 +174,10 @@ class FakeDb {
     },
   ): QueryResult {
     if (table === "office_settings") {
-      return { data: options.maybeSingle ? null : [], error: null };
+      return { data: options.maybeSingle ? this.settingsRow : [], error: null };
     }
     if (table === "assistant_skills") {
-      return { data: [], error: null };
+      return { data: this.skillsRows, error: null };
     }
     const rows = this.records[table] ?? [];
     const from = options.from ?? 0;
@@ -183,8 +190,11 @@ class FakeDb {
   }
 }
 
-function fakeClient(counts: Partial<Record<Kind, number>>): SupabaseClient<Database> {
-  return new FakeDb(counts) as unknown as SupabaseClient<Database>;
+function fakeClient(
+  counts: Partial<Record<Kind, number>>,
+  extras: { skills?: Row[]; settings?: Row | null } = {},
+): SupabaseClient<Database> {
+  return new FakeDb(counts, extras) as unknown as SupabaseClient<Database>;
 }
 
 describe("Office data loading", () => {
@@ -222,6 +232,45 @@ describe("Office data loading", () => {
       expect(office.items.fatture).toHaveLength(31);
       expect(office.items.agenda).toHaveLength(32);
     }
+  });
+
+  it("loads the company profile from its reserved record without exposing it as a skill", async () => {
+    const profile = {
+      vat: "IT01234567890",
+      address: "Via Roma 1, Lecco",
+      logo: "RS",
+      iban: "IT60X0542811101000000123456",
+      payment_terms: "30% acconto, saldo alla consegna",
+      document_notes: "Posa inclusa",
+      connectors: {
+        google_account: "info@rossi.it",
+        calendar_id: "",
+        whatsapp_number: "",
+        twilio_sender: "",
+      },
+      onboarding_completed: true,
+    };
+    const db = fakeClient(counts, {
+      settings: {
+        name: "Rossi Serramenti S.r.l.",
+        sector: "Serramenti e infissi",
+        owner_name: "Marco Rossi",
+        email: "info@rossi.it",
+        phone: "+39 333 000 0000",
+      },
+      skills: [
+        { assistant_id: "__company_profile__", content: JSON.stringify(profile) },
+        { assistant_id: "sofia", content: "Istruzioni di segreteria" },
+      ],
+    });
+    const office = await readOffice(db, USER_ID, "panoramica");
+
+    expect(office.settings.name).toBe("Rossi Serramenti S.r.l.");
+    expect(office.settings.profile.vat).toBe("IT01234567890");
+    expect(office.settings.profile.iban).toBe("IT60X0542811101000000123456");
+    expect(office.settings.profile.onboarding_completed).toBe(true);
+    expect(office.settings.profile.connectors.google_account).toBe("info@rossi.it");
+    expect(office.skills).toEqual([{ assistant_id: "sofia", content: "Istruzioni di segreteria" }]);
   });
 
   it("keeps 30-row pagination for regular list sections", async () => {

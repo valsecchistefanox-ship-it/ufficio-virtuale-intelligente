@@ -10,6 +10,7 @@ import {
   type Section,
   type Entry,
 } from "./model";
+import { COMPANY_PROFILE_SKILL_ID, parseCompanyProfile } from "./company-profile";
 export const tables = {
   clienti: "clients",
   lavori: "jobs",
@@ -153,6 +154,13 @@ export async function readOffice(
   if (summary.error) throw summary.error;
   if (skills.error) throw skills.error;
   if (settings.error) throw settings.error;
+
+  const allSkills = skills.data ?? [];
+  const profileRecord = allSkills.find((skill) => skill.assistant_id === COMPANY_PROFILE_SKILL_ID);
+  const assistantSkills = allSkills.filter(
+    (skill) => skill.assistant_id !== COMPANY_PROFILE_SKILL_ID,
+  );
+  const coreSettings = settings.data ?? { ...baseSettings, owner_name: "" };
   return {
     items: { clienti, lavori, listino, agenda, fatture, email },
     summary: z
@@ -165,8 +173,11 @@ export async function readOffice(
         today: z.number(),
       })
       .parse(summary.data),
-    skills: skills.data ?? [],
-    settings: settings.data ?? { ...baseSettings, owner_name: "" },
+    skills: assistantSkills,
+    settings: {
+      ...coreSettings,
+      profile: parseCompanyProfile(profileRecord?.content),
+    },
     total,
   };
 }

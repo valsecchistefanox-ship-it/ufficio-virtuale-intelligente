@@ -10,6 +10,7 @@ import {
 } from "./model";
 import { workspaceExtensionsSchema, type WorkspaceExtensions } from "./workspace-store";
 import { normalizeClientName } from "./workflows";
+import { companyProfileSchema, emptyCompanyProfile } from "./company-profile";
 
 const settingsSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -17,6 +18,7 @@ const settingsSchema = z.object({
   owner_name: z.string().max(80).default(""),
   email: z.union([z.email(), z.literal("")]).default(""),
   phone: z.string().max(60).default(""),
+  profile: companyProfileSchema.optional(),
 });
 
 const skillSchema = z.object({
@@ -91,7 +93,14 @@ export function parseOfficeBackup(text: string): OfficeBackup {
   return {
     ...(data.exportedAt ? { exportedAt: data.exportedAt } : {}),
     ...(data.version ? { version: data.version } : {}),
-    ...(data.settings ? { settings: data.settings } : {}),
+    ...(data.settings
+      ? {
+          settings: {
+            ...data.settings,
+            profile: data.settings.profile ?? emptyCompanyProfile(),
+          },
+        }
+      : {}),
     skills: data.skills,
     items,
     extensions: data.extensions ?? null,

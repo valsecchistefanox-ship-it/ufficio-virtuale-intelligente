@@ -77,12 +77,12 @@ npm run build
 
 ## Rotte principali
 
-| Rota                | Descrizione                                         |
-| ------------------- | --------------------------------------------------- |
-| `/`                 | Landing page con accesso e demo                     |
-| `/auth`             | Login/registrazione email e Google                  |
-| `/demo/$section`    | Demo locale con dati di esempio (nessun dato reale) |
-| `/ufficio/$section` | Ufficio autenticato dell'utente                     |
+| Rota                | Descrizione                                                               |
+| ------------------- | ------------------------------------------------------------------------- |
+| `/`                 | Landing page B2B; redirect automatico all'ufficio se la sessione è attiva |
+| `/auth`             | Login/registrazione email e Google (`?mode=signup` apre la registrazione) |
+| `/demo/$section`    | Demo locale con dati di esempio (nessun dato reale)                       |
+| `/ufficio/$section` | Ufficio autenticato dell'utente                                           |
 
 Sezioni dell'ufficio: `panoramica`, `impiegate`, `clienti`, `lavori`, `listino`, `agenda`,
 `fatture`, `email`, `operazioni`, `controllo`, `collegamenti`, `impostazioni`.
@@ -100,6 +100,21 @@ Sezioni dell'ufficio: `panoramica`, `impiegate`, `clienti`, `lavori`, `listino`,
 - **Persistenza cloud delle estensioni**: specifica pronta in
   [`docs/lovable-cloud-persistence-spec.md`](docs/lovable-cloud-persistence-spec.md), da applicare
   tramite Lovable per migrare le estensioni su Supabase con RLS e concorrenza ottimistica.
+- **Profilo aziendale esteso** (P.IVA/CF, sede, logo, IBAN, condizioni di pagamento, diciture
+  documenti, configurazione connettori): oltre ai campi core di `office_settings`, viene salvato
+  in un record JSON riservato (`__company_profile__`) in `assistant_skills`, protetto dalla stessa
+  RLS per utente e incluso nei backup. Il record è filtrato dall'elenco impiegate e dai prompt AI.
+  Quando Lovable aggiungerà le colonne dedicate a `office_settings`, il profilo potrà essere
+  spostato senza cambiare l'interfaccia.
+
+## Onboarding e configurazione aziendale
+
+Al primo accesso di un nuovo account l'app mostra un wizard in 3 passaggi (anagrafica ditta,
+settore operativo, dati fiscali/documenti) prima di aprire l'ufficio vuoto; è possibile anche
+scegliere "Configura più tardi". I dati sono modificabili in **Impostazioni → Dati azienda e
+configurazione**, che include anche l'**Hub connessioni API** (Google Workspace/Gmail, Google
+Calendar, WhatsApp Business/Twilio) con campi per i dati non segreti. Le chiavi private restano
+nei secret di Lovable Cloud/Cloudflare e non vengono mai salvate nel browser né esportate.
 
 ## Sicurezza e regole operative
 
