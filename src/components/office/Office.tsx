@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -47,6 +55,11 @@ import {
   Globe,
   Inbox,
   Brain,
+  Mic,
+  MicOff,
+  Paperclip,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -95,6 +108,7 @@ import {
   invoiceDraftFromJob,
 } from "@/lib/office/workflows";
 import { printHtmlDocument } from "@/lib/office/print";
+import { speakText, stopSpeaking, useSpeechRecognition } from "@/lib/office/voice";
 import {
   mergeWorkspaceExtensions,
   planOfficeImport,
@@ -2180,6 +2194,74 @@ function SkillEditor({
     </Modal>
   );
 }
+/** Massimo testo estratto da un allegato: mantiene il prompt piccolo. */
+const MAX_CHAT_ATTACHMENT_TEXT = 2000;
+const MAX_CHAT_ATTACHMENTS = 4;
+
+interface ChatAttachment {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+  text?: string;
+  imageDataUrl?: string;
+  width?: number;
+  height?: number;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error(`Non riesco a leggere «${file.name}».`));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Ridimensiona a max 1280px e ricomprime in JPG 0.75: molti meno token visivi. */
+async function compressChatImage(
+  file: File,
+): Promise<{ dataUrl: string; width: number; height: number }> {
+  const raw = await readFileAsDataUrl(file);
+  try {
+    const bitmap = await createImageBitmap(file);
+    const maxSide = 1280;
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) return { dataUrl: raw, width: bitmap.width, height: bitmap.height };
+    context.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close?.();
+    return { dataUrl: canvas.toDataURL("image/jpeg", 0.75), width, height };
+  } catch {
+    // Browser senza decodifica immagini: invia l'originale.
+    return { dataUrl: raw, width: 0, height: 0 };
+  }
+}
+
+async function fileToChatAttachment(file: File): Promise<ChatAttachment> {
+  const base = {
+    id: crypto.randomUUID(),
+    name: file.name,
+    type: file.type || "application/octet-stream",
+    size: file.size,
+  };
+  if (file.size === 0) throw new Error(`«${file.name}» è vuoto.`);
+  if (file.type.startsWith("image/")) {
+    const image = await compressChatImage(file);
+    return { ...base, imageDataUrl: image.dataUrl, width: image.width, height: image.height };
+  }
+  if (file.type.startsWith("text/") || /\.(txt|md|csv|json)$/i.test(file.name)) {
+    const text = await file.text();
+    return { ...base, text: text.slice(0, MAX_CHAT_ATTACHMENT_TEXT) };
+  }
+  throw new Error(`«${file.name}»: allega immagini o file di testo.`);
+}
+
 function Chat({
   id,
   demo,
@@ -2210,6 +2292,20 @@ function Chat({
   const [suggestion, setSuggestion] = useState<HandoffSuggestion | null>(null);
   const [lastQuestion, setLastQuestion] = useState("");
   const [sources, setSources] = useState<KnowledgeSearchHit[]>([]);
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState("");
+  const [speakingIndex, setSpeakingIndex] = useState<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const onSpeechResult = useCallback((text: string) => {
+    setInput((old) => (old.trim() ? `${old.trim()} ${text}` : text));
+  }, []);
+  const {
+    isListening,
+    isSupported: micSupported,
+    error: micError,
+    toggleListening,
+  } = useSpeechRecognition(onSpeechResult);
+  useEffect(() => () => stopSpeaking(), []);
   const activeHandoffsForMe = handoffs.filter(
     (handoff) => handoff.to === id && handoff.status !== "Completato",
   );
@@ -2237,6 +2333,7 @@ function Chat({
       setSuggestion(answer.handoff && answer.handoff.to !== id ? answer.handoff : null);
       setSources(answer.provider === "lovable-gateway" ? (answer.sources ?? []) : []);
       setInput("");
+      setAttachments([]);
       qc.invalidateQueries({ queryKey: ["office-chat", id] });
     },
     onError: () => {
@@ -2248,29 +2345,71 @@ function Chat({
       qc.invalidateQueries({ queryKey: ["office-chat", id] });
     },
   });
+  const addFiles = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (!files.length) return;
+    setAttachmentError("");
+    const room = MAX_CHAT_ATTACHMENTS - attachments.length;
+    if (room <= 0) {
+      setAttachmentError(`Puoi allegare al massimo ${MAX_CHAT_ATTACHMENTS} file.`);
+      return;
+    }
+    for (const file of files.slice(0, room)) {
+      try {
+        const attachment = await fileToChatAttachment(file);
+        setAttachments((old) => (old.length >= MAX_CHAT_ATTACHMENTS ? old : [...old, attachment]));
+      } catch (err) {
+        setAttachmentError(err instanceof Error ? err.message : "File non leggibile.");
+      }
+    }
+    if (files.length > room) {
+      setAttachmentError(`Puoi allegare al massimo ${MAX_CHAT_ATTACHMENTS} file.`);
+    }
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const text = input.trim();
+    const text = input.trim() || (attachments.length ? "Analizza gli allegati." : "");
     if (!text) return;
     setError("");
     setWarning("");
     setSuggestion(null);
     setSources([]);
+    setAttachmentError("");
     setLastQuestion(text);
     if (demo) {
+      const attachmentNote = attachments.length
+        ? `\n\nAllegati: ${attachments.map((attachment) => attachment.name).join(", ")}`
+        : "";
       setMock((old) => [
         ...old,
-        { role: "user", content: text },
+        { role: "user", content: `${text}${attachmentNote}` },
         {
           role: "assistant",
           content: `Esempio dimostrativo: sono ${a.name}, la tua impiegata ${a.role.toLowerCase()}. Nell’ufficio reale leggerò i tuoi archivi e ti aiuterò a preparare proposte. Qui non accedo a dati personali né a Gmail. Accedi al tuo ufficio per usare l’AI.`,
         },
       ]);
       setInput("");
+      setAttachments([]);
     } else {
       // Server-owned handoffs are loaded by the server function; the client
       // never sends a forged handoff list into the AI context.
-      ask.mutate({ data: { assistantId: id, message: text } });
+      ask.mutate({
+        data: {
+          assistantId: id,
+          message: text,
+          ...(attachments.length
+            ? {
+                attachments: attachments.map((attachment) => ({
+                  name: attachment.name,
+                  type: attachment.type,
+                  ...(attachment.text ? { text: attachment.text } : {}),
+                  ...(attachment.imageDataUrl ? { imageDataUrl: attachment.imageDataUrl } : {}),
+                })),
+              }
+            : {}),
+        },
+      });
     }
   };
   return (
@@ -2334,6 +2473,26 @@ function Chat({
             >
               <small>{m.role === "user" ? "Tu" : a.name}</small>
               <p>{m.content}</p>
+              {m.role === "assistant" && (
+                <button
+                  type="button"
+                  className="icon-button chat-speak"
+                  aria-label={
+                    speakingIndex === i ? `Ferma lettura di ${a.name}` : `Ascolta ${a.name}`
+                  }
+                  onClick={() => {
+                    if (speakingIndex === i) {
+                      stopSpeaking();
+                      setSpeakingIndex(null);
+                    } else {
+                      speakText(m.content, () => setSpeakingIndex(null));
+                      setSpeakingIndex(i);
+                    }
+                  }}
+                >
+                  {speakingIndex === i ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                </button>
+              )}
               {"proposal" in m &&
                 Boolean(m.proposal) &&
                 (() => {
@@ -2429,6 +2588,30 @@ function Chat({
           )}
         </div>
         <form className="chat-composer" onSubmit={submit}>
+          {attachments.length > 0 && (
+            <div className="chat-attachments-queue">
+              {attachments.map((attachment) => (
+                <span className="chat-attachment-chip" key={attachment.id}>
+                  <FileText size={12} />
+                  {attachment.name}
+                  <button
+                    type="button"
+                    aria-label={`Rimuovi ${attachment.name}`}
+                    onClick={() =>
+                      setAttachments((old) => old.filter((item) => item.id !== attachment.id))
+                    }
+                  >
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          {(attachmentError || micError) && (
+            <span className="form-error" role="alert">
+              {attachmentError || micError}
+            </span>
+          )}
           <textarea
             aria-label={`Messaggio per ${a.name}`}
             placeholder={`Scrivi a ${a.name}…`}
@@ -2437,10 +2620,42 @@ function Chat({
             rows={3}
           />
           <div>
-            <span>{demo ? "Demo · nessuna chiamata AI" : "L’AI legge solo il tuo ufficio"}</span>
+            <div className="chat-composer-actions">
+              <button
+                type="button"
+                className={`icon-button${isListening ? " mic-active" : ""}`}
+                disabled={!micSupported}
+                aria-label={isListening ? "Ferma dettatura" : "Detta messaggio"}
+                aria-pressed={isListening}
+                title={
+                  micSupported ? "Detta con il microfono (0 token)" : "Microfono non supportato"
+                }
+                onClick={toggleListening}
+              >
+                {isListening ? <MicOff size={16} /> : <Mic size={16} />}
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Allega file"
+                title="Allega immagini o testi"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Paperclip size={16} />
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                hidden
+                accept="image/*,text/*,.txt,.md,.csv,.json"
+                onChange={addFiles}
+              />
+              <span>{demo ? "Demo · nessuna chiamata AI" : "L’AI legge solo il tuo ufficio"}</span>
+            </div>
             <button
               className="button primary"
-              disabled={ask.isPending || !input.trim()}
+              disabled={ask.isPending || (!input.trim() && attachments.length === 0)}
               aria-label={`Invia a ${a.name}`}
             >
               <Send size={17} />

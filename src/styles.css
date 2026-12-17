@@ -3254,3 +3254,54 @@
 .quote-composer button {
   align-self: flex-end;
 }
+
+/* Chat vocale e allegati */
+.mic-active {
+  background: #ef4444 !important;
+  color: white !important;
+  animation: pulse-mic 1.2s infinite;
+}
+@keyframes pulse-mic {
+  0% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.chat-attachments-queue {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 0;
+}
+.chat-attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  background: var(--muted, #f1f5f9);
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #e2e8f0);
+}
+.chat-attachment-chip button {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.chat-composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.chat-speak {
+  margin-top: 0.25rem;
+}

@@ -1,7 +1,11 @@
 import { GatewayError } from "@lovable.dev/ai-gateway";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { executeWithFallback, type AIProvider } from "./ai-provider.server";
+import {
+  executeWithFallback,
+  type AIProvider,
+  type OfficeChatAttachment,
+} from "./ai-provider.server";
 import { readOffice } from "./data.server";
 import { isMissingColumnError, PROPOSAL_COLUMN_HINT } from "./db-errors";
 import { loadHandoffs } from "./handoffs.server";
@@ -18,6 +22,7 @@ export async function answerOffice(
   assistant: (typeof assistants)[number],
   message: string,
   providers: AnswerOfficeProviders = {},
+  attachments: OfficeChatAttachment[] = [],
 ) {
   const office = await readOffice(db, userId, "panoramica");
   const skill =
@@ -36,13 +41,17 @@ export async function answerOffice(
   const today = new Date().toISOString().slice(0, 10);
 
   // Persist the user message before calling the provider: a failed attempt
-  // must not erase what the user wrote.
+  // must not erase what the user wrote. Gli allegati restano nel messaggio
+  // solo come nomi: i dati grezzi non vengono salvati in chat.
+  const storedMessage = attachments.length
+    ? `${message}\n\n${attachments.map((attachment) => `[Allegato: ${attachment.name}]`).join("\n")}`
+    : message;
   const userSaved = await db.from("office_messages").insert([
     {
       user_id: userId,
       assistant_id: assistant.id,
       role: "user",
-      content: message,
+      content: storedMessage,
     },
   ]);
   if (userSaved.error) throw userSaved.error;
@@ -60,6 +69,7 @@ export async function answerOffice(
         message,
         today,
         handoffs: teamHandoffs,
+        attachments,
         ...(knowledge.context ? { knowledgeContext: knowledge.context } : {}),
       },
       providers.gatewayProvider,

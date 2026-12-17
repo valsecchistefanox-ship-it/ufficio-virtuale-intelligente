@@ -329,12 +329,20 @@ export const getMessages = createServerFn({ method: "GET" })
     if (fallback.error) throw fallback.error;
     return (fallback.data ?? []).map((message) => ({ ...message, proposal: null })).reverse();
   });
+const chatAttachmentSchema = z.object({
+  name: z.string().trim().min(1).max(240),
+  type: z.string().trim().max(120),
+  text: z.string().max(2000).optional(),
+  imageDataUrl: z.string().max(3_000_000).optional(),
+});
+
 export const askAssistant = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({
       assistantId: assistantSchema,
       message: z.string().trim().min(1).max(4000),
+      attachments: z.array(chatAttachmentSchema).max(4).optional(),
     }),
   )
   .handler(async ({ data, context }) => {
@@ -342,7 +350,14 @@ export const askAssistant = createServerFn({ method: "POST" })
     const assistant = assistants.find((a) => a.id === data.assistantId);
     if (!assistant) throw new Error("Impiegata non trovata.");
     // Handoffs are loaded from the user's server-side persisted team context.
-    return answerOffice(context.supabase, context.userId, assistant, data.message);
+    return answerOffice(
+      context.supabase,
+      context.userId,
+      assistant,
+      data.message,
+      {},
+      data.attachments ?? [],
+    );
   });
 
 export const getHandoffs = createServerFn({ method: "GET" })

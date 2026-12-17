@@ -27,6 +27,14 @@ export const aiAnswerSchema = z.object({
 
 export type AIAnswer = z.infer<typeof aiAnswerSchema>;
 
+/** Allegato già normalizzato dal browser: testo troncato o immagine compressa. */
+export interface OfficeChatAttachment {
+  name: string;
+  type: string;
+  text?: string | undefined;
+  imageDataUrl?: string | undefined;
+}
+
 export interface AIRequestContext {
   assistant: (typeof assistants)[number];
   office: OfficeData;
@@ -35,6 +43,7 @@ export interface AIRequestContext {
   message: string;
   today: string;
   handoffs: TeamHandoff[];
+  attachments?: OfficeChatAttachment[];
   knowledgeContext?: string;
 }
 
@@ -147,6 +156,23 @@ export class LovableGatewayProvider implements AIProvider {
   async generate(ctx: AIRequestContext): Promise<AIProviderResult> {
     const model =
       (process.env["OFFICE_AI_MODEL"] as "openai/gpt-6-astra" | undefined) ?? "openai/gpt-6-astra";
+    const attachments = ctx.attachments ?? [];
+    const attachmentText = attachments
+      .filter((attachment) => attachment.text)
+      .map((attachment) => `\n\n[Allegato: ${attachment.name}]\n${attachment.text}`)
+      .join("");
+    const images = attachments.filter((attachment) => attachment.imageDataUrl);
+    const userText = `${ctx.message}${attachmentText}`;
+    const userContent = images.length
+      ? [
+          { type: "input_text" as const, text: userText },
+          ...images.map((image) => ({
+            type: "input_image" as const,
+            image_url: image.imageDataUrl!,
+            detail: "low" as const,
+          })),
+        ]
+      : userText;
     const stream = await streamResponse({
       model,
       reasoning: { effort: "low" },
@@ -156,7 +182,7 @@ export class LovableGatewayProvider implements AIProvider {
           role: m.role === "user" ? ("user" as const) : ("assistant" as const),
           content: m.content,
         })),
-        { role: "user" as const, content: ctx.message },
+        { role: "user" as const, content: userContent },
       ],
       text: {
         format: {
