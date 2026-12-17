@@ -178,6 +178,7 @@ export type Database = {
       jobs: {
         Row: {
           amount: number
+          attachments: NonNullable<Json>
           category: string
           client_name: string
           created_at: string
@@ -191,6 +192,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           amount?: number
+          attachments?: NonNullable<Json>
           category?: string
           client_name?: string
           created_at?: string
@@ -203,6 +205,7 @@ export type Database = {
         }
         Update: {
           amount?: number
+          attachments?: NonNullable<Json>
           category?: string
           client_name?: string
           created_at?: string

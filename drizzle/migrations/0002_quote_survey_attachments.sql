@@ -1,0 +1,4 @@
+ALTER TABLE public.jobs ADD COLUMN attachments jsonb NOT NULL DEFAULT '[]'::jsonb;
+CREATE POLICY survey_files_select ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'survey-attachments' AND (storage.foldername(name))[1] = (select auth.uid())::text);
+CREATE POLICY survey_files_insert ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'survey-attachments' AND (storage.foldername(name))[1] = (select auth.uid())::text);
+CREATE POLICY survey_files_delete ON storage.objects FOR DELETE TO authenticated USING (bucket_id = 'survey-attachments' AND (storage.foldername(name))[1] = (select auth.uid())::text);

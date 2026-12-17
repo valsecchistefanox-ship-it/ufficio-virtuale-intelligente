@@ -18,6 +18,7 @@ export function clientRow(userId: string, entry: EntryInput): Insert<"clients"> 
 
 export function jobRow(userId: string, entry: EntryInput): Insert<"jobs"> {
   return {
+    attachments: entry.attachments ?? [],
     user_id: userId,
     title: entry.title,
     client_name: entry.detail,

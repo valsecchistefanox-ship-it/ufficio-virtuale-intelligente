@@ -7,3 +7,8 @@
 - [ ] Personalizzare nome, settore e istruzioni per ogni ufficio senza condividere dati tra clienti.
 - [ ] Predisporre collegamenti personali Google e indicare chiaramente gli altri servizi ancora da attivare.
 - [x] Spiegare in italiano che Create client riguarda l'applicazione Google, non i clienti aziendali.
+
+## Allegati sopralluogo
+- [ ] Caricamento privato di file e foto nella scheda preventivo, conservato con la scheda.
+- [ ] Analisi AI degli allegati e richiesta di calcoli, con controllo umano.
+- [ ] Verifica dei limiti, della schermata e dei test.

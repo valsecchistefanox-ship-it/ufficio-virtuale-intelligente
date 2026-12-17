@@ -1,3 +1,4 @@
+import { attachmentSchema } from "./attachments";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { z } from "zod";
@@ -48,6 +49,7 @@ function buildSearchPattern(value: string): string | null {
   return cleaned ? `%${cleaned}%` : null;
 }
 const rowSchema = z.object({
+  attachments: z.array(attachmentSchema).optional(),
   id: z.string(),
   name: z.string().optional(),
   title: z.string().optional(),
@@ -113,6 +115,7 @@ export async function readOffice(
         rows.push({
           ...emptyEntry(kind),
           id: r.id,
+          ...(r.attachments ? { attachments: r.attachments } : {}),
           title: r.name ?? r.title ?? r.subject ?? "",
           detail: r.address ?? r.client_name ?? r.supplier ?? r.recipient ?? "",
           amount: r.amount ?? r.price ?? 0,

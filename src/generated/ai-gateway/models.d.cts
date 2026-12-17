@@ -1,5 +1,6 @@
 /* oxlint-disable unicorn/no-abusive-eslint-disable */
 /* oxlint-disable */
+/* eslint-disable */
 export type { GeneratedModelsBySurface } from "@lovable.dev/ai-gateway";
 
 declare module "@lovable.dev/ai-gateway" {

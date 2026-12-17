@@ -1,3 +1,4 @@
+import { attachmentSchema } from "./attachments";
 import { z } from "zod";
 import { emptyCompanyProfile, type CompanyProfile } from "./company-profile";
 import secretary from "@/office-skills/segreteria.skill.md?raw";
@@ -101,6 +102,7 @@ export const assistants = [
 export type AssistantId = (typeof assistants)[number]["id"];
 export const assistantSchema = z.enum(["sofia", "giulia", "elena", "marta"]);
 export const entrySchema = z.object({
+  attachments: z.array(attachmentSchema).max(6).optional(),
   id: z.string().uuid().optional(),
   kind: z.enum(kinds),
   title: z.string().trim().min(1, "Inserisci un nome o un titolo.").max(180),

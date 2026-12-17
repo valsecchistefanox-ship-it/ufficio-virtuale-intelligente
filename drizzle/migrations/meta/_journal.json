@@ -15,6 +15,13 @@
       "when": 1797339819934,
       "tag": "0001_office_customization",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797523517275,
+      "tag": "0002_quote_survey_attachments",
+      "breakpoints": true
     }
   ]
 }
