@@ -3236,6 +3236,59 @@
   margin-bottom: 0.2rem;
 }
 
+.quote-team-workflow {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin: 0.6rem 0;
+  padding: 0.65rem;
+  border: 1px solid #d8e2d8;
+  border-radius: 0.7rem;
+  background: #f4f8f3;
+}
+
+.quote-team-workflow-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.45rem;
+}
+
+.quote-team-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.5rem 0.55rem;
+  border: 1px solid #e3e8df;
+  border-radius: 0.55rem;
+  background: #ffffff;
+  font-size: 0.8rem;
+}
+
+.quote-team-card header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.quote-team-card header span {
+  font-weight: 700;
+}
+
+.quote-team-card header small,
+.quote-team-card > small {
+  color: #6b7280;
+  font-size: 0.72rem;
+}
+
+.quote-team-card p {
+  margin: 0;
+}
+
+.quote-team-workflow > button {
+  align-self: flex-start;
+}
+
 .quote-composer {
   display: flex;
   flex-direction: column;

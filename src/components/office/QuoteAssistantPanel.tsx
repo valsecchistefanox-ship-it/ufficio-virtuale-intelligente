@@ -7,6 +7,10 @@ import {
   type QuoteAttachment,
   type QuoteProposal,
 } from "@/lib/office/quote-assistant";
+import {
+  computeQuoteTeamWorkflow,
+  formatFullWorkflowNotes,
+} from "@/lib/office/quote-workflow";
 import type { EntryInput } from "@/lib/office/model";
 
 const MAX_FILES = 6;
@@ -90,6 +94,77 @@ async function fileToAttachment(file: File): Promise<QueuedAttachment> {
       error: error instanceof Error ? error.message : "File non leggibile.",
     };
   }
+}
+
+function QuoteTeamWorkflowBox({
+  proposal,
+  entry,
+  onApply,
+  onNotice,
+}: {
+  proposal: QuoteProposal;
+  entry: EntryInput;
+  onApply: (entry: EntryInput) => void;
+  onNotice: (text: string, tone?: "success" | "error") => void;
+}) {
+  const workflow = computeQuoteTeamWorkflow(proposal);
+
+  const applyWorkflow = () => {
+    const applied = applyProposalToEntry(entry, proposal);
+    const enrichedNotes = formatFullWorkflowNotes(proposal, workflow);
+    const existingNotes = entry.notes.trim();
+    const notes =
+      existingNotes && !existingNotes.startsWith("--- DISTINTA")
+        ? `${enrichedNotes}\n\nNote preesistenti:\n${existingNotes}`
+        : enrichedNotes;
+    onApply({ ...applied, notes });
+    onNotice(
+      "Preventivo, ordini, fattura e agenda calcolati e distribuiti alle impiegate!",
+    );
+  };
+
+  return (
+    <div className="quote-team-workflow" aria-label="Regia ufficio per il preventivo">
+      <strong>Regia ufficio: ogni impiegata riceve il suo incarico</strong>
+      <div className="quote-team-workflow-grid">
+        <div className="quote-team-card">
+          <header>
+            <span>Elena</span>
+            <small>Amministrazione</small>
+          </header>
+          <p>
+            Acconto 30%: <strong>€ {workflow.invoice.depositAmount.toLocaleString("it-IT")}</strong>
+          </p>
+          <small>Scadenza acconto: {workflow.invoice.dueDate}</small>
+        </div>
+        <div className="quote-team-card">
+          <header>
+            <span>Marta</span>
+            <small>Ufficio tecnico</small>
+          </header>
+          <p>
+            Distinta: <strong>{workflow.procurement.itemsCount} voci</strong>
+          </p>
+          <small>
+            Stima fornitori: € {workflow.procurement.estimatedSupplierCost.toLocaleString("it-IT")}
+          </small>
+        </div>
+        <div className="quote-team-card">
+          <header>
+            <span>Sofia</span>
+            <small>Segreteria</small>
+          </header>
+          <p>
+            Email pronta: <strong>{workflow.clientCare.emailSubject}</strong>
+          </p>
+          <small>Recall cliente: {workflow.clientCare.recallDate}</small>
+        </div>
+      </div>
+      <button type="button" className="button primary" onClick={applyWorkflow}>
+        ⚡ Applica e attiva ufficio (Ordini + Fattura + Agenda)
+      </button>
+    </div>
+  );
 }
 
 export function QuoteAssistantPanel({
@@ -332,6 +407,12 @@ export function QuoteAssistantPanel({
                           Quote da verificare: {chatMessage.proposal.missingDimensions.join("; ")}
                         </p>
                       )}
+                      <QuoteTeamWorkflowBox
+                        proposal={chatMessage.proposal}
+                        entry={entry}
+                        onApply={onApply}
+                        onNotice={onNotice}
+                      />
                       <div className="modal-actions">
                         <button
                           type="button"
