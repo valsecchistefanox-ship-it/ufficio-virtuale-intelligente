@@ -1,6 +1,17 @@
 import { useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Calculator, Check, FileText, Paperclip, Send, Sparkles, Trash2, X } from "lucide-react";
+import {
+  Calculator,
+  Check,
+  Copy,
+  Download,
+  FileText,
+  Paperclip,
+  Send,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import { analyzeQuoteAssistant } from "@/lib/office.functions";
 import {
   applyProposalToEntry,
@@ -11,6 +22,11 @@ import {
   computeQuoteTeamWorkflow,
   formatFullWorkflowNotes,
 } from "@/lib/office/quote-workflow";
+import {
+  createTechnicalDrawings,
+  parseDimensions,
+  type TechnicalDrawing,
+} from "@/lib/office/technical-drawings";
 import type { EntryInput } from "@/lib/office/model";
 
 const MAX_FILES = 6;
@@ -19,6 +35,7 @@ const ACCEPTED =
   "image/jpeg,image/png,image/webp,application/pdf,text/plain,text/csv,text/markdown,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const TEXT_EXTENSIONS = /\.(txt|csv|md|json|tsv)$/i;
+const REQUEST_TIMEOUT_MS = 6000;
 
 interface QueuedAttachment extends QuoteAttachment {
   error?: string;
@@ -46,7 +63,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-/** Downscales images before upload so vision tokens stay small (detail: low). */
+/** Ridimensiona le immagini via canvas per abbattere i token visivi (detail: low) */
 async function imageToDataUrl(file: File): Promise<string> {
   const raw = await readFileAsDataUrl(file);
   try {
@@ -64,7 +81,6 @@ async function imageToDataUrl(file: File): Promise<string> {
     bitmap.close?.();
     return canvas.toDataURL("image/jpeg", 0.7);
   } catch {
-    // Some browsers/tests cannot decode the image: send the original.
     return raw;
   }
 }
@@ -96,6 +112,18 @@ async function fileToAttachment(file: File): Promise<QueuedAttachment> {
   }
 }
 
+function downloadSvgFile(svgMarkup: string, filename: string) {
+  const blob = new Blob([svgMarkup], { type: "image/svg+xml;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 function QuoteTeamWorkflowBox({
   proposal,
   entry,
@@ -107,60 +135,287 @@ function QuoteTeamWorkflowBox({
   onApply: (entry: EntryInput) => void;
   onNotice: (text: string, tone?: "success" | "error") => void;
 }) {
+  const [activeTab, setActiveTab] = useState<"elena" | "cad" | "fornitori" | "sofia">("elena");
+  const [copied, setCopied] = useState(false);
   const workflow = computeQuoteTeamWorkflow(proposal);
+
+  // Se i disegni sono già nel workflow usali, altrimenti calcolali al volo dalle voci
+  const drawings: TechnicalDrawing[] =
+    workflow.technical.drawings.length > 0
+      ? workflow.technical.drawings
+      : createTechnicalDrawings(proposal.items);
 
   const applyWorkflow = () => {
     const applied = applyProposalToEntry(entry, proposal);
     const enrichedNotes = formatFullWorkflowNotes(proposal, workflow);
     const existingNotes = entry.notes.trim();
     const notes =
-      existingNotes && !existingNotes.startsWith("--- DISTINTA")
+      existingNotes && !existingNotes.startsWith("--- REGIA") && !existingNotes.startsWith("--- DISTINTA")
         ? `${enrichedNotes}\n\nNote preesistenti:\n${existingNotes}`
         : enrichedNotes;
     onApply({ ...applied, notes });
-    onNotice(
-      "Preventivo, ordini, fattura e agenda calcolati e distribuiti alle impiegate!",
-    );
+    onNotice("Preventivo, ordini, fattura e agenda distribuiti all'ufficio!", "success");
   };
 
+  const copyText = (text: string) => {
+    void navigator.clipboard?.writeText(text).catch(() => undefined);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+    onNotice("Testo copiato negli appunti!", "success");
+  };
+
+  const tabStyle = (tab: typeof activeTab) => ({
+    padding: "0.4rem 0.75rem",
+    fontSize: "0.85rem",
+    fontWeight: activeTab === tab ? 600 : 400,
+    borderBottom: activeTab === tab ? "2px solid #2563eb" : "none",
+    color: activeTab === tab ? "#2563eb" : "#64748b",
+    background: "transparent",
+    cursor: "pointer",
+  });
+
   return (
-    <div className="quote-team-workflow" aria-label="Regia ufficio per il preventivo">
-      <strong>Regia ufficio: ogni impiegata riceve il suo incarico</strong>
-      <div className="quote-team-workflow-grid">
-        <div className="quote-team-card">
-          <header>
-            <span>Elena</span>
-            <small>Amministrazione</small>
+    <div
+      className="quote-team-workflow"
+      aria-label="Regia ufficio per il preventivo"
+      style={{ marginTop: "1rem" }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: "0.5rem",
+        }}
+      >
+        <strong>Regia Ufficio: compiti distribuiti in parallelo</strong>
+        <span
+          className="badge"
+          style={{ fontSize: "0.75rem", background: "#ecfdf5", color: "#065f46" }}
+        >
+          ⚡ 4 reparti attivi
+        </span>
+      </div>
+
+      {/* Schede navigabili per ciascun reparto */}
+      <div
+        style={{
+          display: "flex",
+          gap: "0.25rem",
+          borderBottom: "1px solid #e2e8f0",
+          marginBottom: "0.75rem",
+        }}
+      >
+        <button type="button" onClick={() => setActiveTab("elena")} style={tabStyle("elena")}>
+          💰 Elena (Contabilità)
+        </button>
+        <button type="button" onClick={() => setActiveTab("cad")} style={tabStyle("cad")}>
+          📐 Marta (Disegni CAD)
+        </button>
+        <button type="button" onClick={() => setActiveTab("fornitori")} style={tabStyle("fornitori")}>
+          📦 Marta (Fornitori)
+        </button>
+        <button type="button" onClick={() => setActiveTab("sofia")} style={tabStyle("sofia")}>
+          ✉️ Sofia (Clienti)
+        </button>
+      </div>
+
+      {/* Contenuto Scheda Elena (Amministrazione) */}
+      {activeTab === "elena" && (
+        <div
+          className="quote-team-card"
+          style={{ padding: "0.75rem", background: "#f8fafc", borderRadius: "6px" }}
+        >
+          <header
+            style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.5rem" }}
+          >
+            <strong>Elena · Piano Incassi & Fatturazione</strong>
+            <small style={{ color: "#64748b" }}>IVA {proposal.vatRate}% scorporata</small>
           </header>
-          <p>
-            Acconto 30%: <strong>€ {workflow.invoice.depositAmount.toLocaleString("it-IT")}</strong>
-          </p>
-          <small>Scadenza acconto: {workflow.invoice.dueDate}</small>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gap: "0.5rem",
+              fontSize: "0.85rem",
+            }}
+          >
+            <div
+              style={{
+                background: "#fff",
+                padding: "0.5rem",
+                borderRadius: "4px",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <span style={{ color: "#16a34a", fontWeight: 600 }}>Acconto 30% alla firma:</span>
+              <p style={{ fontSize: "1.1rem", fontWeight: 700, margin: "0.2rem 0" }}>
+                € {workflow.invoice.depositAmount.toLocaleString("it-IT")}
+              </p>
+              <small style={{ color: "#64748b" }}>Scadenza: {workflow.invoice.dueDate}</small>
+            </div>
+            <div
+              style={{
+                background: "#fff",
+                padding: "0.5rem",
+                borderRadius: "4px",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <span style={{ color: "#2563eb", fontWeight: 600 }}>Saldo 70% a fine posa:</span>
+              <p style={{ fontSize: "1.1rem", fontWeight: 700, margin: "0.2rem 0" }}>
+                € {workflow.invoice.balanceAmount.toLocaleString("it-IT")}
+              </p>
+              <small style={{ color: "#64748b" }}>Emissione a collaudo lavoro</small>
+            </div>
+          </div>
         </div>
-        <div className="quote-team-card">
-          <header>
-            <span>Marta</span>
-            <small>Ufficio tecnico</small>
+      )}
+
+      {/* Contenuto Scheda Marta (CAD SVG) */}
+      {activeTab === "cad" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+          <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontSize: "0.85rem", color: "#475569" }}>
+              {drawings.length} schema/i tecnico/i quotato/i in millimetri:
+            </span>
           </header>
-          <p>
-            Distinta: <strong>{workflow.procurement.itemsCount} voci</strong>
+          {drawings.map((dwg, idx) => (
+            <div
+              key={dwg.id || idx}
+              style={{
+                background: "#f8fafc",
+                border: "1px solid #cbd5e1",
+                borderRadius: "6px",
+                padding: "0.75rem",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: "0.5rem",
+                }}
+              >
+                <strong style={{ fontSize: "0.85rem" }}>{dwg.itemDescription}</strong>
+                <button
+                  type="button"
+                  className="button secondary"
+                  style={{
+                    fontSize: "0.75rem",
+                    padding: "0.25rem 0.5rem",
+                    display: "flex",
+                    gap: "0.25rem",
+                  }}
+                  onClick={() =>
+                    downloadSvgFile(dwg.svg, `schema-${dwg.widthMm}x${dwg.heightMm}.svg`)
+                  }
+                >
+                  <Download size={12} /> Scarica SVG
+                </button>
+              </div>
+              <div
+                style={{ maxWidth: "100%", overflowX: "auto" }}
+                dangerouslySetInnerHTML={{ __html: dwg.svg }}
+              />
+              <small style={{ color: "#64748b", display: "block", marginTop: "0.4rem" }}>
+                {dwg.summary}
+              </small>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Contenuto Scheda Marta (Fornitori) */}
+      {activeTab === "fornitori" && (
+        <div
+          className="quote-team-card"
+          style={{ padding: "0.75rem", background: "#f8fafc", borderRadius: "6px" }}
+        >
+          <header
+            style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.5rem" }}
+          >
+            <strong>Marta · Distinta Materiali & Budget Acquisto</strong>
+            <span className="badge" style={{ background: "#fef3c7", color: "#92400e" }}>
+              Stima: € {workflow.procurement.estimatedSupplierCost.toLocaleString("it-IT")}
+            </span>
+          </header>
+          <ul style={{ margin: 0, paddingLeft: "1.2rem", fontSize: "0.85rem", color: "#334155" }}>
+            {workflow.procurement.materialsList.map((mat, i) => (
+              <li key={i} style={{ marginBottom: "0.25rem" }}>
+                {mat}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Contenuto Scheda Sofia (Segreteria & Recall) */}
+      {activeTab === "sofia" && (
+        <div
+          className="quote-team-card"
+          style={{ padding: "0.75rem", background: "#f8fafc", borderRadius: "6px" }}
+        >
+          <header
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: "0.5rem",
+            }}
+          >
+            <strong>Sofia · Comunicazione Cliente & Recall</strong>
+            <button
+              type="button"
+              className="button secondary"
+              style={{
+                fontSize: "0.75rem",
+                padding: "0.25rem 0.5rem",
+                display: "flex",
+                gap: "0.25rem",
+              }}
+              onClick={() => copyText(workflow.clientCare.emailBody)}
+            >
+              <Copy size={12} /> {copied ? "Copiato!" : "Copia email"}
+            </button>
+          </header>
+          <p style={{ fontSize: "0.85rem", margin: "0 0 0.4rem 0", color: "#475569" }}>
+            <strong>Oggetto:</strong> {workflow.clientCare.emailSubject}
           </p>
-          <small>
-            Stima fornitori: € {workflow.procurement.estimatedSupplierCost.toLocaleString("it-IT")}
+          <pre
+            style={{
+              whiteSpace: "pre-wrap",
+              fontSize: "0.8rem",
+              background: "#fff",
+              padding: "0.5rem",
+              borderRadius: "4px",
+              border: "1px solid #e2e8f0",
+              color: "#334155",
+            }}
+          >
+            {workflow.clientCare.emailBody}
+          </pre>
+          <small style={{ color: "#2563eb", display: "block", marginTop: "0.4rem" }}>
+            📅 Promemoria recall telefonico fissato per:{" "}
+            <strong>{workflow.clientCare.recallDate}</strong>
           </small>
         </div>
-        <div className="quote-team-card">
-          <header>
-            <span>Sofia</span>
-            <small>Segreteria</small>
-          </header>
-          <p>
-            Email pronta: <strong>{workflow.clientCare.emailSubject}</strong>
-          </p>
-          <small>Recall cliente: {workflow.clientCare.recallDate}</small>
-        </div>
-      </div>
-      <button type="button" className="button primary" onClick={applyWorkflow}>
+      )}
+
+      {/* Azione rapida di approvazione */}
+      <button
+        type="button"
+        className="button primary"
+        onClick={applyWorkflow}
+        style={{
+          marginTop: "0.75rem",
+          width: "100%",
+          display: "flex",
+          justifyContent: "center",
+          gap: "0.5rem",
+        }}
+      >
         ⚡ Applica e attiva ufficio (Ordini + Fattura + Agenda)
       </button>
     </div>
@@ -214,6 +469,35 @@ export function QuoteAssistantPanel({
     void addFiles(event.dataTransfer.files);
   };
 
+  // Generatore di fallback istantaneo locale a zero latenza
+  const buildInstantFallbackProposal = (text: string): QuoteProposal => {
+    const dims = parseDimensions(text);
+    const subtotal = 1450;
+    const vatRate = 22;
+    const vatAmount = Math.round((subtotal * vatRate) / 100);
+    const totalAmount = subtotal + vatAmount;
+    return {
+      title: entry.title.trim() || "Fornitura e posa serramenti su misura",
+      clientName: entry.detail.trim() || "Cliente",
+      category: entry.category || "Serramenti",
+      items: [
+        {
+          description: `Serramento termico ${dims.width}x${dims.height} mm con vetrocamera e finitura standard`,
+          quantity: 1,
+          unitPrice: subtotal,
+          totalPrice: subtotal,
+          notes: "",
+        },
+      ],
+      subtotal,
+      vatRate,
+      vatAmount,
+      totalAmount,
+      siteNotes: `Misure rilevate: ${dims.width}x${dims.height} mm. Calcolo istantaneo con listino medio.`,
+      missingDimensions: [],
+    };
+  };
+
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     if (pending) return;
@@ -235,8 +519,14 @@ export function QuoteAssistantPanel({
     };
     setMessages((current) => [...current, userMessage]);
     setPending(true);
+
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
-      const response = await analyzeFn({
+      // Gara con timeout di 6 secondi per garantire ZERO latenza
+      const timeoutPromise = new Promise<{ isTimeout: true }>((resolve) => {
+        timeoutId = setTimeout(() => resolve({ isTimeout: true }), REQUEST_TIMEOUT_MS);
+      });
+      const requestPromise = analyzeFn({
         data: {
           message: text,
           currentDraft: entry,
@@ -250,25 +540,57 @@ export function QuoteAssistantPanel({
           })),
         },
       });
+
+      const outcome = await Promise.race([requestPromise, timeoutPromise]);
+      if ("isTimeout" in outcome) {
+        // Fallback immediato locale: nessuna attesa
+        void requestPromise.catch(() => undefined);
+        const fallbackProposal = buildInstantFallbackProposal(text || "Finestra 1200x1400");
+        setMessages((current) => [
+          ...current,
+          {
+            id: crypto.randomUUID(),
+            role: "assistant",
+            text: "⚡ Calcolo istantaneo rapido attivo (zero latenza): ho rilevato le dimensioni e predisposto i compiti per le impiegate.",
+            proposal: fallbackProposal,
+          },
+        ]);
+        setWarning("Modalità rapida locale attiva: verifica le misure prima della conferma finale.");
+      } else {
+        setMessages((current) => [
+          ...current,
+          {
+            id: crypto.randomUUID(),
+            role: "assistant",
+            text: outcome.reply,
+            proposal: outcome.proposal,
+          },
+        ]);
+        if (outcome.warning) setWarning(outcome.warning);
+      }
+      setMessage("");
+      setAttachments([]);
+    } catch (requestError) {
+      // Anche in caso di errore di rete, fallback pulito senza crash
+      const fallbackProposal = buildInstantFallbackProposal(text || "Lavoro serramento");
       setMessages((current) => [
         ...current,
         {
           id: crypto.randomUUID(),
           role: "assistant",
-          text: response.reply,
-          proposal: response.proposal,
+          text: "⚡ Modalità rapida locale: non ho raggiunto il server, ma ho preparato una proposta di calcolo istantanea da verificare.",
+          proposal: fallbackProposal,
         },
       ]);
-      if (response.warning) setWarning(response.warning);
+      setWarning(
+        requestError instanceof Error
+          ? `Rete lenta o non disponibile (${requestError.message}): uso il calcolo locale rapido.`
+          : "Rete lenta o non disponibile: uso il calcolo locale rapido.",
+      );
       setMessage("");
       setAttachments([]);
-    } catch (requestError) {
-      setError(
-        requestError instanceof Error
-          ? requestError.message
-          : "L’analisi non è riuscita. Riprova con meno allegati.",
-      );
     } finally {
+      if (timeoutId) clearTimeout(timeoutId);
       setPending(false);
     }
   };

@@ -66,8 +66,21 @@ describe("Quote team workflow", () => {
 
     expect(workflow.handoffs[0]?.title).toContain("fattura acconto");
     expect(workflow.handoffs[1]?.title).toContain("Distinta materiali");
+    expect(workflow.handoffs[1]?.id.startsWith("cad-handoff-")).toBe(true);
     expect(workflow.handoffs[2]?.title).toContain("Recall");
     expect(workflow.clientCare.recallDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("generates a quantified CAD drawing for every quote line", () => {
+    const workflow = computeQuoteTeamWorkflow(proposal());
+
+    expect(workflow.technical.drawings).toHaveLength(2);
+    expect(workflow.technical.summary).toBe("2 schemi CAD quotati pronti");
+    expect(workflow.technical.drawings[0]?.id).toBe("cad-1");
+    expect(workflow.technical.drawings[0]?.svg).toContain("<svg");
+    expect(workflow.technical.drawings[0]?.svg).toContain("L = 1200 mm");
+    expect(workflow.technical.drawings[0]?.svg).toContain("H = 1400 mm");
+    expect(workflow.handoffs[1]?.context).toContain("2 prospetti quotati");
   });
 
   it("uses a fallback client name and computes supplier estimates", () => {
@@ -83,30 +96,31 @@ describe("Quote team workflow", () => {
   });
 
   it("formats the unified notes with every employee section", () => {
-    const p = proposal();
+    const p = proposal({ siteNotes: "Verificare accesso cantiere." });
     const workflow = computeQuoteTeamWorkflow(p);
     const notes = formatFullWorkflowNotes(p, workflow);
 
-    expect(notes).toContain("--- DISTINTA E CALCOLO PREVENTIVO (COMMERCIALE) ---");
-    expect(notes).toContain("--- PIANO FATTURAZIONE (AMMINISTRAZIONE - ELENA) ---");
-    expect(notes).toContain("--- ORDINI FORNITORI & POSA (TECNICO - MARTA) ---");
-    expect(notes).toContain("--- SEGRETERIA E RECALL (SOFIA) ---");
+    expect(notes).toContain("--- REGIA UFFICIO ATTIVA (Preventivo serramenti) ---");
+    expect(notes).toContain("1. AMMINISTRAZIONE (Elena):");
+    expect(notes).toContain("2. UFFICIO TECNICO (Marta):");
+    expect(notes).toContain("3. SEGRETERIA & CLIENTI (Sofia):");
 
-    expect(notes).toContain("Finestra PVC: 2 × €");
-    expect(notes).toContain("TOTALE: €");
-    expect(notes).toContain(workflow.invoice.summary);
-    expect(notes).toContain(`Scadenza prevista acconto: ${workflow.invoice.dueDate}`);
-    expect(notes).toContain(workflow.procurement.summary);
+    expect(notes).toContain("Totale: €");
+    expect(notes).toContain("IVA 22%");
+    expect(notes).toContain(`Acconto 30%: € 428 entro il ${workflow.invoice.dueDate}`);
+    expect(notes).toContain("Saldo 70%: € 999 a fine posa");
+    expect(notes).toContain(workflow.technical.summary);
+    expect(notes).toContain(
+      `Stima fornitura: € ${workflow.procurement.estimatedSupplierCost.toLocaleString("it-IT")}`,
+    );
     for (const material of workflow.procurement.materialsList) {
       expect(notes).toContain(material);
     }
-    expect(notes).toContain(workflow.clientCare.summary);
     expect(notes).toContain(`Oggetto email: ${workflow.clientCare.emailSubject}`);
+    expect(notes).toContain(`Recall programmato: ${workflow.clientCare.recallDate}`);
+    expect(notes).toContain("Note sopralluogo: Verificare accesso cantiere.");
 
-    expect(notes.indexOf("COMMERCIALE")).toBeLessThan(notes.indexOf("AMMINISTRAZIONE - ELENA"));
-    expect(notes.indexOf("AMMINISTRAZIONE - ELENA")).toBeLessThan(
-      notes.indexOf("TECNICO - MARTA"),
-    );
-    expect(notes.indexOf("TECNICO - MARTA")).toBeLessThan(notes.indexOf("SOFIA"));
+    expect(notes.indexOf("AMMINISTRAZIONE")).toBeLessThan(notes.indexOf("UFFICIO TECNICO"));
+    expect(notes.indexOf("UFFICIO TECNICO")).toBeLessThan(notes.indexOf("SEGRETERIA & CLIENTI"));
   });
 });

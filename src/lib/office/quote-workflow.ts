@@ -1,5 +1,6 @@
 import { type QuoteProposal } from "./quote-assistant";
 import { type TeamHandoff } from "./collaboration";
+import { createTechnicalDrawings, type TechnicalDrawing } from "./technical-drawings";
 
 export interface QuoteTeamWorkflow {
   invoice: {
@@ -18,7 +19,12 @@ export interface QuoteTeamWorkflow {
   clientCare: {
     emailSubject: string;
     emailBody: string;
+    whatsAppText: string;
     recallDate: string;
+    summary: string;
+  };
+  technical: {
+    drawings: TechnicalDrawing[];
     summary: string;
   };
   handoffs: TeamHandoff[];
@@ -42,22 +48,15 @@ export function computeQuoteTeamWorkflow(
   const recallDateStr = recall.toISOString().slice(0, 10);
 
   const materials = proposal.items.map((item) => {
-    return `Fornitura per ${item.description}: q.tà ${item.quantity} - stima fornitore € ${Math.round(item.totalPrice * 0.45).toLocaleString("it-IT")}`;
+    return `Fornitura per ${item.description}: q.tà ${item.quantity} — stima fornitore € ${Math.round(item.totalPrice * 0.45).toLocaleString("it-IT")}`;
   });
 
+  const drawings = createTechnicalDrawings(proposal.items);
+
   const client = proposal.clientName.trim() || "Cliente";
-  const emailText = `Gentile ${client},
+  const emailText = `Gentile ${client},In allegato Le trasmettiamo il preventivo per «${proposal.title}» dell'importo complessivo di € ${total.toLocaleString("it-IT")} (IVA ${proposal.vatRate}% inclusa), completo di schemi tecnici quotati in millimetri.Condizioni di pagamento previste:• Acconto alla conferma (30%): € ${deposit.toLocaleString("it-IT")} entro il ${dueDateStr}• Saldo a fine posa (70%): € ${balance.toLocaleString("it-IT")}Restiamo a Sua completa disposizione per concordare i dettagli o effettuare il sopralluogo di verifica.Cordiali saluti,Ufficio Commerciale`;
 
-In allegato Le trasmettiamo il preventivo per «${proposal.title}» dell'importo complessivo di € ${total.toLocaleString("it-IT")} (IVA ${proposal.vatRate}% inclusa).
-
-Condizioni previste:
-• Acconto alla conferma (30%): € ${deposit.toLocaleString("it-IT")}
-• Saldo a fine posa (70%): € ${balance.toLocaleString("it-IT")}
-
-Restiamo a Sua completa disposizione per concordare i dettagli o il sopralluogo definitivo.
-
-Cordiali saluti,
-Ufficio Commerciale`;
+  const whatsAppText = `Buongiorno ${client}, Le abbiamo preparato il preventivo «${proposal.title}» per un totale di € ${total.toLocaleString("it-IT")} con acconto 30% (€ ${deposit.toLocaleString("it-IT")}). Abbiamo allegato i prospetti tecnici quotati e restiamo a Sua completa disposizione!`;
 
   const nowIso = new Date().toISOString();
 
@@ -74,11 +73,11 @@ Ufficio Commerciale`;
       createdAt: nowIso,
     },
     {
-      id: crypto.randomUUID(),
+      id: "cad-handoff-" + crypto.randomUUID(),
       from: "giulia",
       to: "marta",
-      title: `Distinta materiali e ordini — ${proposal.title}`,
-      context: `Verificare misure e ordinare fornitura per ${proposal.items.length} voci. Budget stimato fornitore: € ${supplierEstimate.toLocaleString("it-IT")}.`,
+      title: `Distinta materiali e schemi CAD — ${proposal.title}`,
+      context: `Verificare misure per ${proposal.items.length} voci con ${drawings.length} prospetti quotati. Budget fornitore: € ${supplierEstimate.toLocaleString("it-IT")}.`,
       relatedClient: client,
       relatedJob: proposal.title,
       status: "Da prendere in carico",
@@ -89,7 +88,7 @@ Ufficio Commerciale`;
       from: "giulia",
       to: "sofia",
       title: `Recall e invio preventivo — ${client}`,
-      context: `Inviare offerta via email/WhatsApp e contattare il cliente entro il ${recallDateStr} per riscontro.`,
+      context: `Inviare offerta via email/WhatsApp e ricontattare il cliente entro il ${recallDateStr}.`,
       relatedClient: client,
       relatedJob: proposal.title,
       status: "Da prendere in carico",
@@ -114,8 +113,13 @@ Ufficio Commerciale`;
     clientCare: {
       emailSubject: `Preventivo ${proposal.title} — ${client}`,
       emailBody: emailText,
+      whatsAppText,
       recallDate: recallDateStr,
-      summary: `Bozza email pronta · Promemoria recall: ${recallDateStr}`,
+      summary: `Email e WhatsApp pronti · Recall fissato: ${recallDateStr}`,
+    },
+    technical: {
+      drawings,
+      summary: `${drawings.length} schemi CAD quotati pronti`,
     },
     handoffs,
   };
@@ -126,25 +130,31 @@ export function formatFullWorkflowNotes(
   workflow: QuoteTeamWorkflow,
 ): string {
   const parts: string[] = [];
-  parts.push("--- DISTINTA E CALCOLO PREVENTIVO (COMMERCIALE) ---");
-  for (const item of proposal.items) {
-    parts.push(
-      `• ${item.description}: ${item.quantity} × € ${item.unitPrice.toLocaleString("it-IT")} = € ${item.totalPrice.toLocaleString("it-IT")}`,
-    );
-  }
+  parts.push(`--- REGIA UFFICIO ATTIVA (${proposal.title}) ---`);
+  parts.push(`1. AMMINISTRAZIONE (Elena):`);
   parts.push(
-    `Imponibile: € ${proposal.subtotal.toLocaleString("it-IT")} · IVA (${proposal.vatRate}%): € ${proposal.vatAmount.toLocaleString("it-IT")} · TOTALE: € ${proposal.totalAmount.toLocaleString("it-IT")}`,
+    `   • Totale: € ${proposal.totalAmount.toLocaleString("it-IT")} (IVA ${proposal.vatRate}%: € ${proposal.vatAmount.toLocaleString("it-IT")})`,
   );
-  parts.push("\n--- PIANO FATTURAZIONE (AMMINISTRAZIONE - ELENA) ---");
-  parts.push(`• ${workflow.invoice.summary}`);
-  parts.push(`• Scadenza prevista acconto: ${workflow.invoice.dueDate}`);
-  parts.push("\n--- ORDINI FORNITORI & POSA (TECNICO - MARTA) ---");
-  parts.push(`• ${workflow.procurement.summary}`);
-  for (const mat of workflow.procurement.materialsList) {
-    parts.push(`  - ${mat}`);
+  parts.push(
+    `   • Acconto 30%: € ${workflow.invoice.depositAmount.toLocaleString("it-IT")} entro il ${workflow.invoice.dueDate}`,
+  );
+  parts.push(
+    `   • Saldo 70%: € ${workflow.invoice.balanceAmount.toLocaleString("it-IT")} a fine posa`,
+  );
+  parts.push("");
+  parts.push(`2. UFFICIO TECNICO (Marta):`);
+  parts.push(`   • ${workflow.technical.summary}`);
+  parts.push(
+    `   • Stima fornitura: € ${workflow.procurement.estimatedSupplierCost.toLocaleString("it-IT")}`,
+  );
+  workflow.procurement.materialsList.forEach((m) => parts.push(`     - ${m}`));
+  parts.push("");
+  parts.push(`3. SEGRETERIA & CLIENTI (Sofia):`);
+  parts.push(`   • Oggetto email: ${workflow.clientCare.emailSubject}`);
+  parts.push(`   • Recall programmato: ${workflow.clientCare.recallDate}`);
+  if (proposal.siteNotes) {
+    parts.push("");
+    parts.push(`Note sopralluogo: ${proposal.siteNotes}`);
   }
-  parts.push("\n--- SEGRETERIA E RECALL (SOFIA) ---");
-  parts.push(`• ${workflow.clientCare.summary}`);
-  parts.push(`• Oggetto email: ${workflow.clientCare.emailSubject}`);
   return parts.join("\n");
 }
