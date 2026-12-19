@@ -34,6 +34,7 @@ import { extractDocumentText, extractFacts, matchEntitiesInText } from "./extrac
 import { decodeTextBytes, normalizeText, svgToText, truncateText } from "./parsers/text";
 import {
   FileValidationError,
+  MAX_FILE_BYTES,
   detectImageDimensions,
   detectVideoMetadata,
   formatForFileName,
@@ -806,11 +807,17 @@ async function saveDocumentMemory(
   aiSummary: string | null,
 ): Promise<{
   memoryId: string | null;
+  memoryCreated: boolean;
   matchedClientId: string | null;
   matchedJobId: string | null;
 }> {
   if (doc.media_type === "frame") {
-    return { memoryId: null, matchedClientId: doc.client_id, matchedJobId: doc.job_id };
+    return {
+      memoryId: null,
+      memoryCreated: false,
+      matchedClientId: doc.client_id,
+      matchedJobId: doc.job_id,
+    };
   }
   const facts = extractFacts(text);
   const clientsRes = await db.from("clients").select("id,name").eq("user_id", userId).limit(500);
@@ -863,7 +870,14 @@ async function saveDocumentMemory(
   if (!content) {
     content = truncateText(normalizeText(text), 2000);
   }
-  if (!content) return { memoryId: null, matchedClientId: clientId, matchedJobId: jobId };
+  if (!content) {
+    return {
+      memoryId: null,
+      memoryCreated: false,
+      matchedClientId: clientId,
+      matchedJobId: jobId,
+    };
+  }
   const mediaLabel =
     doc.media_type === "image"
       ? "Immagine"
@@ -886,7 +900,12 @@ async function saveDocumentMemory(
       ? { assistantId: doc.assistant_id as "sofia" | "giulia" | "elena" | "marta" }
       : {}),
   });
-  return { memoryId: result.memory.id, matchedClientId: clientId, matchedJobId: jobId };
+  return {
+    memoryId: result.memory.id,
+    memoryCreated: !result.duplicate,
+    matchedClientId: clientId,
+    matchedJobId: jobId,
+  };
 }
 
 async function processDocumentCore(
@@ -937,12 +956,43 @@ async function processDocumentCore(
 
   try {
     await setStage("verifica file", 12);
+    const rejectFile = async (reason: string) => {
+      const message = `Validazione file fallita: ${reason}`;
+      await db.storage
+        .from(KNOWLEDGE_BUCKET)
+        .remove([document.storage_path])
+        .catch(() => undefined);
+      await updateDoc(db, userId, document.id, {
+        status: "unsupported",
+        processing_stage: "validazione",
+        progress: 100,
+        error_message: message,
+        attempts,
+      });
+      await updateJob(db, userId, job.id, {
+        status: "failed",
+        progress: 100,
+        error_message: message,
+        completed_at: new Date().toISOString(),
+      });
+      await audit(db, userId, "upload_rejected", "document", document.id, { reason });
+      return { ok: false, error: message, warnings };
+    };
     const { data: blob, error: downloadError } = await db.storage
       .from(KNOWLEDGE_BUCKET)
       .download(document.storage_path);
     if (downloadError || !blob) {
       throw new Error(
         `File non trovato nello storage privato: ${downloadError?.message ?? "oggetto assente"}.`,
+      );
+    }
+    const declaredFormat = formatForFileName(document.file_name);
+    const declaredLimit = declaredFormat
+      ? maxBytesFor(declaredFormat)
+      : Math.max(...Object.values(MAX_FILE_BYTES));
+    if (typeof blob.size === "number" && blob.size > declaredLimit) {
+      return await rejectFile(
+        `File troppo grande${declaredFormat ? ` per ${declaredFormat.label}` : ""}: limite ${Math.round(declaredLimit / (1024 * 1024))} MB.`,
       );
     }
     const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -954,30 +1004,7 @@ async function processDocumentCore(
         declaredMime: document.mime_type,
       });
     } catch (error) {
-      if (error instanceof FileValidationError) {
-        await db.storage
-          .from(KNOWLEDGE_BUCKET)
-          .remove([document.storage_path])
-          .catch(() => undefined);
-        const message = `Validazione file fallita: ${error.message}`;
-        await updateDoc(db, userId, document.id, {
-          status: "unsupported",
-          processing_stage: "validazione",
-          progress: 100,
-          error_message: message,
-          attempts,
-        });
-        await updateJob(db, userId, job.id, {
-          status: "failed",
-          progress: 100,
-          error_message: message,
-          completed_at: new Date().toISOString(),
-        });
-        await audit(db, userId, "upload_rejected", "document", document.id, {
-          reason: error.message,
-        });
-        return { ok: false, error: message, warnings };
-      }
+      if (error instanceof FileValidationError) return await rejectFile(error.message);
       throw error;
     }
     if (validated.warnings.length) warnings.push(...validated.warnings);
@@ -1001,6 +1028,8 @@ async function processDocumentCore(
     if (duplicateError && !isMissingKnowledgeTableError(duplicateError)) setupError(duplicateError);
     if (duplicateRaw) {
       const duplicate = parseDocument(duplicateRaw);
+      const inheritedClientId = document.client_id ?? duplicate.client_id;
+      const inheritedJobId = document.job_id ?? duplicate.job_id;
       const meta = {
         ...document.extracted_metadata,
         duplicate_of: duplicate.id,
@@ -1016,8 +1045,32 @@ async function processDocumentCore(
         extracted_metadata: meta,
         embedding_status: duplicate.embedding_status,
         indexed_at: new Date().toISOString(),
+        client_id: inheritedClientId,
+        job_id: inheritedJobId,
         attempts,
       });
+      const links: Array<{
+        entityType: "client" | "job" | "memory" | "document";
+        entityId: string;
+        relation?: string;
+      }> = [];
+      if (inheritedClientId) links.push({ entityType: "client", entityId: inheritedClientId });
+      if (inheritedJobId) links.push({ entityType: "job", entityId: inheritedJobId });
+      links.push({ entityType: "document", entityId: duplicate.id, relation: "duplicate_of" });
+      const { data: duplicateMemories } = await db
+        .from("knowledge_memories")
+        .select("id")
+        .eq("user_id", userId)
+        .eq("source_document_id", duplicate.id)
+        .neq("status", "forgotten")
+        .is("deleted_at", null)
+        .limit(20);
+      for (const memory of (duplicateMemories ?? []) as Array<{ id?: unknown }>) {
+        if (typeof memory.id === "string") {
+          links.push({ entityType: "memory", entityId: memory.id, relation: "extracted_from" });
+        }
+      }
+      await upsertEntityLinks(db, userId, "document", document.id, links);
       await insertAnalysis(db, userId, document.id, {
         analysisType: "document_extraction",
         provider: "local",
@@ -1246,7 +1299,7 @@ async function processDocumentCore(
             const transcription = await transcribeAudioFile(sourceBlob, document.file_name);
             extractedText = transcription.text;
             extractionMethod = `video_transcription_${transcription.model}`;
-            await db.from("knowledge_transcriptions").insert({
+            const { error: transcriptionError } = await db.from("knowledge_transcriptions").insert({
               user_id: userId,
               document_id: document.id,
               provider: "lovable-gateway",
@@ -1255,6 +1308,9 @@ async function processDocumentCore(
               text: transcription.text,
               segments: [],
             });
+            if (transcriptionError && !isMissingKnowledgeTableError(transcriptionError)) {
+              warnings.push("Trascrizione video non salvata nella tabella dedicata.");
+            }
             await insertAnalysis(db, userId, document.id, {
               analysisType: "transcription",
               provider: "lovable-gateway",
@@ -1371,7 +1427,7 @@ async function processDocumentCore(
         metaForSave,
         aiSummary,
       );
-      if (savedMemory.memoryId) memoriesCreated += 1;
+      if (savedMemory.memoryCreated) memoriesCreated += 1;
       finalClientId = savedMemory.matchedClientId;
       finalJobId = savedMemory.matchedJobId;
       metaForSave.matchedClientId = finalClientId;

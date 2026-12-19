@@ -32,6 +32,7 @@ export function SurveyAttachmentsPanel({
 }) {
   const analyzeFn = useServerFn(analyzeSurvey);
   const inputRef = useRef<HTMLInputElement>(null);
+  const uploadedRef = useRef(new Map<File, SurveyAttachment>());
   const [files, setFiles] = useState<File[]>([]);
   const [request, setRequest] = useState("");
   const [analysis, setAnalysis] = useState("");
@@ -75,11 +76,17 @@ export function SurveyAttachmentsPanel({
     setError("");
     setPending(true);
     const uploaded: SurveyAttachment[] = [];
+    const newlyUploaded: SurveyAttachment[] = [];
     try {
       const { data: authData, error: authError } = await supabase.auth.getUser();
       const userId = authData.user?.id;
       if (authError || !userId) throw new Error("Accedi al tuo ufficio per caricare gli allegati.");
       for (const file of files) {
+        const cached = uploadedRef.current.get(file);
+        if (cached) {
+          uploaded.push(cached);
+          continue;
+        }
         const path = `${userId}/${crypto.randomUUID()}-${safeName(file.name)}`;
         const { error: uploadError } = await supabase.storage
           .from(BUCKET)
@@ -87,12 +94,15 @@ export function SurveyAttachmentsPanel({
         if (uploadError) {
           throw new Error(`Caricamento di «${file.name}» non riuscito: ${uploadError.message}`);
         }
-        uploaded.push({
+        const attachment: SurveyAttachment = {
           name: file.name,
           path,
           type: file.type as SurveyAttachment["type"],
           size: file.size,
-        });
+        };
+        uploadedRef.current.set(file, attachment);
+        uploaded.push(attachment);
+        newlyUploaded.push(attachment);
       }
       const result = await analyzeFn({
         data: {
@@ -110,6 +120,16 @@ export function SurveyAttachmentsPanel({
       setAnalysis(result.text);
       onNotice("Analisi tecnica completata: controlla i dati mancanti prima di confermare.");
     } catch (analysisError) {
+      if (newlyUploaded.length > 0) {
+        const paths = newlyUploaded.map((file) => file.path);
+        const { error: removeError } = await supabase.storage.from(BUCKET).remove(paths);
+        if (removeError) console.warn("Survey attachment cleanup failed", removeError.message);
+        else {
+          for (const [file, attachment] of uploadedRef.current) {
+            if (paths.includes(attachment.path)) uploadedRef.current.delete(file);
+          }
+        }
+      }
       setError(analysisError instanceof Error ? analysisError.message : "Analisi non riuscita.");
     } finally {
       setPending(false);

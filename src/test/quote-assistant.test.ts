@@ -92,6 +92,55 @@ describe("Quote assistant proposal", () => {
       attachments: [],
     });
     expect(() => quoteAssistantRequestSchema.parse({ attachments: [{ id: "1" }] })).toThrow();
+    expect(() =>
+      quoteAssistantRequestSchema.parse({
+        attachments: Array.from({ length: 7 }, (_, index) => ({
+          id: `file-${index}`,
+          name: "rilievo.txt",
+          size: 100,
+          type: "text/plain",
+        })),
+      }),
+    ).toThrow();
+    expect(() =>
+      quoteAssistantRequestSchema.parse({
+        attachments: [
+          {
+            id: "big",
+            name: "grande.pdf",
+            size: 9 * 1024 * 1024,
+            type: "application/pdf",
+          },
+        ],
+      }),
+    ).toThrow();
+    expect(() =>
+      quoteAssistantRequestSchema.parse({
+        attachments: [
+          {
+            id: "big-data",
+            name: "grande.pdf",
+            size: 1024,
+            type: "application/pdf",
+            dataUrl: `data:application/pdf;base64,${"A".repeat(12_000_001)}`,
+          },
+        ],
+      }),
+    ).toThrow();
+    expect(() => quoteAssistantRequestSchema.parse({ message: "x".repeat(4001) })).toThrow();
+    expect(
+      quoteAssistantRequestSchema.parse({
+        attachments: [
+          {
+            id: "text-limit",
+            name: "note.txt",
+            size: 1024,
+            type: "text/plain",
+            extractedText: "x".repeat(20_000),
+          },
+        ],
+      }).attachments,
+    ).toHaveLength(1);
 
     const parsed = quoteAssistantResponseSchema.parse({
       reply: "Fatto",

@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Json } from "@/integrations/supabase/types";
 import { attachmentSchema } from "./office/attachments";
 import { assistantSchema, entrySchema } from "./office/model";
+import { enforceRateLimit } from "./knowledge/rate-limit";
 
 export const analyzeSurvey = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -16,6 +17,7 @@ export const analyzeSurvey = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data, context }) => {
+    enforceRateLimit("analysis", context.userId);
     const { analyzeSurveyFiles } = await import("./office/survey.server");
     const result = await analyzeSurveyFiles(context.supabase, context.userId, data);
 

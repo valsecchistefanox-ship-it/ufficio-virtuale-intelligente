@@ -329,8 +329,9 @@ class FakeQuery implements PromiseLike<QueryResult> {
   }
 }
 
-function fakeBlob(bytes: Uint8Array): Blob {
+function fakeBlob(bytes: Uint8Array, size = bytes.byteLength): Blob {
   return {
+    size,
     arrayBuffer: async () =>
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
   } as unknown as Blob;
@@ -352,6 +353,7 @@ class FakeDb {
     knowledge_audit: [],
   };
   readonly storageFiles = new Map<string, Uint8Array>();
+  readonly blobSizeOverrides = new Map<string, number>();
   readonly removedStorage: string[] = [];
   readonly missingTables = new Set<string>();
   missingBucket = false;
@@ -391,7 +393,10 @@ class FakeDb {
       download: async (path: string) => {
         const bytes = this.storageFiles.get(path);
         if (!bytes) return { data: null, error: { message: "Object not found" } };
-        return { data: fakeBlob(bytes), error: null };
+        return {
+          data: fakeBlob(bytes, this.blobSizeOverrides.get(path) ?? bytes.byteLength),
+          error: null,
+        };
       },
       createSignedUrl: async (path: string, expiresIn: number) => ({
         data: {
@@ -758,8 +763,30 @@ describe("knowledge service: upload, processing, RAG search and deletion", () =>
     expect(duplicateResult.ok).toBe(true);
     expect(duplicateResult.duplicate).toBe(true);
     expect(duplicateResult.document?.extracted_metadata["duplicate_of"]).toBe(created.document.id);
+    expect(duplicateResult.document?.client_id).toBe(CLIENT_A);
+    expect(duplicateResult.document?.job_id).toBe(JOB_A);
     expect(fake.tables["knowledge_chunks"]!.length).toBe(chunks.length);
     expect(fake.tables["knowledge_memories"]!.length).toBe(1);
+    const duplicateLinks = fake.tables["knowledge_entity_links"]!.filter(
+      (row) =>
+        row["source_type"] === "document" && row["source_id"] === duplicateUpload.document.id,
+    );
+    expect(
+      duplicateLinks.some(
+        (row) =>
+          row["entity_type"] === "document" &&
+          row["entity_id"] === created.document.id &&
+          row["relation"] === "duplicate_of",
+      ),
+    ).toBe(true);
+    expect(
+      duplicateLinks.some(
+        (row) =>
+          row["entity_type"] === "memory" &&
+          row["entity_id"] === fake.tables["knowledge_memories"]![0]!["id"] &&
+          row["relation"] === "extracted_from",
+      ),
+    ).toBe(true);
 
     const { url, expiresIn } = await createSignedDownloadUrl(client, USER_A, created.document.id);
     expect(url).toContain("storage.test/object/");
@@ -803,6 +830,68 @@ describe("knowledge service: upload, processing, RAG search and deletion", () =>
       limit: 10,
     });
     expect(afterDelete.hits).toEqual([]);
+  });
+
+  it("does not count an existing duplicate memory as a new memory on reprocess", async () => {
+    delete process.env["LOVABLE_API_KEY"];
+    const { fake, client } = makeDb();
+    const bytes = encoder.encode(
+      "Preventivo per Rossi Costruzioni: finestra PVC 1200 x 1400 mm a 780 euro, posa inclusa.",
+    );
+    const created = await createUpload(client, USER_A, {
+      fileName: "preventivo.txt",
+      mimeType: "text/plain",
+      sizeBytes: bytes.byteLength,
+      analysisMode: "manual",
+      clientMetadata: {},
+    });
+    fake.storageFiles.set(created.upload.path, bytes);
+    const first = await processDocument(client, USER_A, {
+      documentId: created.document.id,
+      forceOcr: false,
+      analyzeWithAi: false,
+    });
+    expect(first.memoriesCreated).toBe(1);
+    expect(fake.tables["knowledge_memories"]).toHaveLength(1);
+
+    const second = await processDocument(client, USER_A, {
+      documentId: created.document.id,
+      forceOcr: false,
+      analyzeWithAi: false,
+    });
+    expect(second.ok).toBe(true);
+    expect(second.memoriesCreated).toBe(0);
+    expect(fake.tables["knowledge_memories"]).toHaveLength(1);
+  });
+
+  it("rejects an oversized blob before downloading it", async () => {
+    delete process.env["LOVABLE_API_KEY"];
+    const { fake, client } = makeDb();
+    const bytes = encoder.encode("testo piccolo");
+    const created = await createUpload(client, USER_A, {
+      fileName: "grande.txt",
+      mimeType: "text/plain",
+      sizeBytes: bytes.byteLength,
+      analysisMode: "manual",
+      clientMetadata: {},
+    });
+    fake.storageFiles.set(created.upload.path, bytes);
+    fake.blobSizeOverrides.set(created.upload.path, 30 * 1024 * 1024);
+    const result = await processDocument(client, USER_A, {
+      documentId: created.document.id,
+      forceOcr: false,
+      analyzeWithAi: false,
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/Validazione file fallita: File troppo grande/);
+    const doc = fake.tables["knowledge_documents"]!.find(
+      (row) => row["id"] === created.document.id,
+    )!;
+    expect(doc["status"]).toBe("unsupported");
+    expect(fake.storageFiles.has(created.upload.path)).toBe(false);
+    expect(fake.tables["knowledge_audit"]!.some((row) => row["action"] === "upload_rejected")).toBe(
+      true,
+    );
   });
 
   it("marks invalid bytes as unsupported without crashing and keeps a failed job", async () => {

@@ -98,7 +98,7 @@ async function fileToAttachment(file: File): Promise<QueuedAttachment> {
       return { ...base, dataUrl: await imageToDataUrl(file) };
     }
     if (TEXT_EXTENSIONS.test(file.name) || file.type.startsWith("text/")) {
-      return { ...base, extractedText: await file.text() };
+      return { ...base, extractedText: (await file.text()).slice(0, 20_000) };
     }
     return { ...base, dataUrl: await readFileAsDataUrl(file) };
   } catch (error) {

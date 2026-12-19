@@ -60,7 +60,7 @@ client. Vedi `.env.example` e `docs/cloudflare-deploy.md`.
 | --------------------------------- | ----------------------------------------------- |
 | `npm run dev`                     | Avvia il server di sviluppo Vite/TanStack Start |
 | `npm run build`                   | Build produzione Cloudflare in `.output/`       |
-| `npm run preview`                 | Anteprima della build                           |
+| `npm run preview`                 | Anteprima build Cloudflare (usa Wrangler)       |
 | `npx tsc --noEmit`                | Controllo TypeScript                            |
 | `npm run test` / `npx vitest run` | Test Vitest                                     |
 | `npm run lint`                    | ESLint + Prettier                               |
@@ -94,9 +94,12 @@ Sezioni dell'ufficio: `panoramica`, `impiegate`, `clienti`, `lavori`, `listino`,
   `user_id = auth.uid()`. Le migrazioni sono in `drizzle/migrations/` e vanno applicate tramite
   Lovable, senza modificarle a mano.
 - **Estensioni operative** (fornitori, magazzino, rilievi, posa, archivio documentale,
-  post-vendita, automazioni, passaggi di consegne, registro attività): persistite per ora nel
-  `localStorage` del browser con chiave separata per `userId` (demo separata). Sono incluse nei
-  backup JSON e nel ripristino.
+  post-vendita, automazioni, registro attività): persistite per ora nel `localStorage` del
+  browser con chiave separata per `userId` (demo separata). Sono incluse nei backup JSON e nel
+  ripristino.
+- **Passaggi di consegne**: per gli utenti autenticati sono salvati su Lovable Cloud nel record
+  riservato `__office_handoffs__` di `assistant_skills` (RLS per utente, massimo 40 elementi) e
+  inclusi in esportazione/ripristino backup; nella demo restano nel `localStorage`.
 - **Persistenza cloud delle estensioni**: specifica pronta in
   [`docs/lovable-cloud-persistence-spec.md`](docs/lovable-cloud-persistence-spec.md), da applicare
   tramite Lovable per migrare le estensioni su Supabase con RLS e concorrenza ottimistica.
@@ -125,6 +128,8 @@ nei secret di Lovable Cloud/Cloudflare e non vengono mai salvate nel browser né
 - Cancellazioni ed eliminazioni richiedono conferma esplicita.
 - AI: contesto limitato all'ufficio dell'utente, output validato, nessuna azione automatica;
   senza `LOVABLE_API_KEY` risponde un assistente offline deterministico.
+- Rate limit per utente su chat, analisi preventivi/sopralluoghi e operazioni Knowledge;
+  upload Knowledge validati lato server con limiti di dimensione e magic bytes.
 
 ## Deploy e import su Lovable
 

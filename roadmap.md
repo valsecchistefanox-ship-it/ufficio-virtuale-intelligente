@@ -1,4 +1,5 @@
 # Ufficio virtuale
+
 - [ ] Creare ufficio e viste per clienti, lavori, listino, agenda, incassi, email e impiegate.
 - [ ] Salvare dati personali in Lovable Cloud con accesso protetto.
 - [ ] Aggiungere skill distinte modificabili e conversazione AI senza scritture automatiche.
@@ -9,6 +10,7 @@
 - [x] Spiegare in italiano che Create client riguarda l'applicazione Google, non i clienti aziendali.
 
 ## Allegati sopralluogo
-- [ ] Caricamento privato di file e foto nella scheda preventivo, conservato con la scheda.
-- [ ] Analisi AI degli allegati e richiesta di calcoli, con controllo umano.
-- [ ] Verifica dei limiti, della schermata e dei test.
+
+- [x] Caricamento privato di file e foto nella scheda preventivo, conservato con la scheda.
+- [x] Analisi AI degli allegati e richiesta di calcoli, con controllo umano.
+- [x] Verifica dei limiti, della schermata e dei test.

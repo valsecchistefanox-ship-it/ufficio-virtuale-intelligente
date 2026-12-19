@@ -22,19 +22,21 @@ export const quoteProposalSchema = z.object({
   missingDimensions: z.array(z.string()).default([]),
 });
 
+const MAX_QUOTE_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+
 export const quoteAttachmentSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  size: z.number(),
-  type: z.string(),
-  dataUrl: z.string().optional(),
-  extractedText: z.string().optional(),
+  id: z.string().min(1).max(120),
+  name: z.string().min(1).max(240),
+  size: z.number().int().positive().max(MAX_QUOTE_ATTACHMENT_BYTES),
+  type: z.string().min(1).max(120),
+  dataUrl: z.string().max(12_000_000).optional(),
+  extractedText: z.string().max(20_000).optional(),
 });
 
 export const quoteAssistantRequestSchema = z.object({
-  message: z.string().default(""),
+  message: z.string().max(4000).default(""),
   currentDraft: entrySchema.omit({ id: true }).optional(),
-  attachments: z.array(quoteAttachmentSchema).default([]),
+  attachments: z.array(quoteAttachmentSchema).max(6).default([]),
 });
 
 export const quoteAssistantResponseSchema = z.object({

@@ -19,6 +19,7 @@ import {
 } from "./office/company-profile";
 import { handoffSchema } from "./office/workspace-store";
 import { quoteAssistantRequestSchema } from "./office/quote-assistant";
+import { enforceRateLimit } from "./knowledge/rate-limit";
 
 export const getOffice = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -346,6 +347,7 @@ export const askAssistant = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data, context }) => {
+    enforceRateLimit("chat", context.userId);
     const { answerOffice } = await import("./office/ai.server");
     const assistant = assistants.find((a) => a.id === data.assistantId);
     if (!assistant) throw new Error("Impiegata non trovata.");
@@ -429,6 +431,7 @@ export const analyzeQuoteAssistant = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(quoteAssistantRequestSchema)
   .handler(async ({ data, context }) => {
+    enforceRateLimit("analysis", context.userId);
     const { analyzeQuoteAssistant: run } = await import("./office/quote-assistant.server");
     return run(context.supabase, context.userId, data);
   });

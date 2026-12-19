@@ -51,6 +51,17 @@ export function TeamCollaborationHub({
   const [relatedJob, setRelatedJob] = useState("");
   const [formError, setFormError] = useState("");
   const [pending, setPending] = useState(false);
+  const [statusPendingId, setStatusPendingId] = useState<string | null>(null);
+
+  const cycleStatus = async (id: string) => {
+    if (statusPendingId) return;
+    setStatusPendingId(id);
+    try {
+      await onCycleStatus(id);
+    } finally {
+      setStatusPendingId(null);
+    }
+  };
 
   const createFromTemplate = async (template: (typeof defaultHandoffTemplates)[number]) => {
     if (pending) return;
@@ -208,8 +219,8 @@ export function TeamCollaborationHub({
                       <button
                         type="button"
                         className="button"
-                        disabled={pending}
-                        onClick={() => void onCycleStatus(handoff.id)}
+                        disabled={statusPendingId === handoff.id}
+                        onClick={() => void cycleStatus(handoff.id)}
                       >
                         {handoff.status === "Completato" ? (
                           <ArrowRight size={14} />
