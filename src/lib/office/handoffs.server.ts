@@ -166,6 +166,59 @@ export async function updateHandoffStatusForUser(
   return { handoff: updated, handoffs };
 }
 
+/** Creates one or more server-owned handoffs automatically (e.g. team routing from a command). */
+export async function createHandoffsForUser(
+  db: SupabaseClient<Database>,
+  userId: string,
+  inputs: CreateHandoffInput[],
+): Promise<{ handoffs: TeamHandoff[]; created: TeamHandoff[] }> {
+  const existing = await loadHandoffs(db, userId);
+  if (!inputs.length) return { handoffs: existing, created: [] };
+
+  const office = await readOffice(db, userId, "panoramica");
+  const now = new Date().toISOString();
+  const candidates: TeamHandoff[] = [];
+  for (const input of inputs) {
+    const from = assistantSchema.parse(input.from);
+    const to = assistantSchema.parse(input.to);
+    if (from === to) continue;
+    const reason =
+      (input.reason ?? "").trim().slice(0, 2000) || "Supporto richiesto da una collega.";
+    const message = (input.message ?? "").trim().slice(0, 4000);
+    const draft = buildHandoffDraft({ from, to, reason, message, office });
+    candidates.push({
+      id: randomUUID(),
+      from,
+      to,
+      title: draft.title,
+      context: draft.context,
+      ...(draft.relatedClient ? { relatedClient: draft.relatedClient } : {}),
+      ...(draft.relatedJob ? { relatedJob: draft.relatedJob } : {}),
+      status: "Da prendere in carico",
+      createdAt: now,
+    });
+  }
+
+  const key = (handoff: TeamHandoff) =>
+    `${handoff.from}->${handoff.to}|${handoff.title.trim().toLowerCase()}`;
+  const activeKeys = new Set(
+    existing.filter((handoff) => handoff.status !== "Completato").map(key),
+  );
+  const fresh = candidates.filter((candidate) => {
+    const candidateKey = key(candidate);
+    if (activeKeys.has(candidateKey)) return false;
+    activeKeys.add(candidateKey);
+    return true;
+  });
+  const capacity = Math.max(0, MAX_HANDOFFS - existing.length);
+  const created = fresh.slice(0, capacity);
+  if (!created.length) return { handoffs: existing, created: [] };
+
+  const handoffs = [...created, ...existing].slice(0, MAX_HANDOFFS);
+  await saveHandoffs(db, userId, handoffs);
+  return { handoffs, created };
+}
+
 /** Merges backup handoffs without overwriting existing records (existing ids win). */
 export async function importHandoffsForUser(
   db: SupabaseClient<Database>,

@@ -140,7 +140,7 @@ function buildInstructions(ctx: AIRequestContext): string {
     ]),
   );
   return `Sei ${assistant.name}, ${assistant.role}, nell'ufficio "${office.settings.name}" (Settore: ${office.settings.sector}). Oggi è ${today}.
-Sei un'autorità autonoma, rapida e risolutiva nel tuo settore. Quando l'utente ti chiede qualcosa o allega documenti/PDF, analizzali a fondo e genera SEMPRE la scheda operativa compilata nel campo "draft" pronta da confermare con 1 clic. Se serve una collega, proponi handoff={to,reason}.
+Sei un'autorità autonoma, rapida e risolutiva nel tuo settore. Quando l'utente ti chiede qualcosa o allega documenti/PDF, analizzali a fondo e genera SEMPRE la scheda operativa compilata nel campo "draft" pronta da confermare con 1 clic. Se serve una collega, proponi handoff={to,reason}: l'ufficio inoltra automaticamente l'incarico e il contesto alle colleghe competenti.
 Formato dati: date YYYY-MM-DD, orari HH:MM, importi numerici positivi. Status validi: lavori (Preventivo/Inviato/Accettato/In produzione/Posato/Chiuso), agenda (Da fare/Fatto), fatture (Da incassare/Pagata), email (Bozza), clienti (Attivo), listino (Disponibile).
 Contesto collaborativo dell'ufficio:
 ${teamBrief}${ctx.knowledgeContext ? `\nFonti aziendali verificate:\n${ctx.knowledgeContext}\n` : ""}

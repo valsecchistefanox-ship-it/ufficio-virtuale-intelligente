@@ -123,8 +123,9 @@ export function TeamCollaborationHub({
         <span className="count-pill">{handoffs.length}</span>
       </div>
       <p className="muted">
-        Passa un incarico a una collega con il contesto necessario. Ogni passaggio resta in attesa
-        della tua conferma e nessuna azione viene eseguita automaticamente.
+        Passa un incarico a una collega con il contesto necessario. Le impiegate inoltrano
+        automaticamente alle colleghe competenti il contesto delle richieste; ogni azione resta una
+        bozza in attesa della tua conferma.
       </p>
       {error && (
         <p className="form-error" role="alert">

@@ -8,7 +8,8 @@ import {
 } from "./ai-provider.server";
 import { readOffice } from "./data.server";
 import { isMissingColumnError, PROPOSAL_COLUMN_HINT } from "./db-errors";
-import { loadHandoffs } from "./handoffs.server";
+import { planTeamHandoffs, type TeamHandoff } from "./collaboration";
+import { createHandoffsForUser, loadHandoffs } from "./handoffs.server";
 import { assistants } from "./model";
 
 export interface AnswerOfficeProviders {
@@ -106,11 +107,41 @@ export async function answerOffice(
       schemaWarning = PROPOSAL_COLUMN_HINT;
     }
 
+    // L'impiegata inoltra automaticamente alle colleghe competenti il contesto
+    // del comando ricevuto (oltre all'eventuale handoff suggerito dall'AI).
+    const plannedHandoffs = planTeamHandoffs({
+      from: assistant.id,
+      message,
+      draft: safeAnswer.draft,
+      suggestion: safeAnswer.handoff,
+    });
+    let handoffs = teamHandoffs;
+    let createdHandoffs: TeamHandoff[] = [];
+    if (plannedHandoffs.length > 0) {
+      try {
+        const auto = await createHandoffsForUser(
+          db,
+          userId,
+          plannedHandoffs.map((item) => ({
+            from: assistant.id,
+            to: item.to,
+            reason: item.reason,
+            message,
+          })),
+        );
+        handoffs = auto.handoffs;
+        createdHandoffs = auto.created;
+      } catch (handoffError) {
+        console.warn("Office auto handoff unavailable", handoffError);
+      }
+    }
+
     return {
       ...safeAnswer,
       provider,
       sources: knowledge.hits,
-      handoffs: teamHandoffs,
+      handoffs,
+      createdHandoffs,
       ...(schemaWarning ? { warning: schemaWarning } : {}),
       error: null,
     };
@@ -126,6 +157,7 @@ export async function answerOffice(
       draft: null,
       handoff: null,
       handoffs: [],
+      createdHandoffs: [],
       provider: "offline-assistant" as const,
       sources: [],
       error: schemaIssue

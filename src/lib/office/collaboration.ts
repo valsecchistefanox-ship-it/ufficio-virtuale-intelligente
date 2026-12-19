@@ -25,6 +25,94 @@ export interface HandoffSuggestion {
   reason: string;
 }
 
+const HANDOFF_ROUTES: Array<{ to: AssistantId; reason: string; pattern: RegExp }> = [
+  {
+    to: "giulia",
+    reason: "Preparare preventivo, offerta o verifica listino e margini.",
+    pattern: /preventiv|offert|listino|sconto|margine|ordine/i,
+  },
+  {
+    to: "elena",
+    reason: "Verificare fattura, acconto, incasso o scadenza di pagamento.",
+    pattern: /fattur|pagament|incass|acconto|saldo|sollecit|scadenz/i,
+  },
+  {
+    to: "marta",
+    reason: "Preparare rilievo misure, distinta materiali o verifica tecnica di cantiere.",
+    pattern: /sopralluog|rilievo|misur|posa|distinta|cantiere|tecnico|disegn|\bcad\b|vetr/i,
+  },
+  {
+    to: "sofia",
+    reason: "Gestire appuntamento, agenda, comunicazione o richiesta cliente.",
+    pattern: /appuntament|agenda|calendario|richiam|client|email|mail|reception/i,
+  },
+];
+
+/**
+ * Decides which colleagues automatically receive the context of a command sent to one assistant.
+ * The AI suggestion has priority; the draft kind and request keywords fill in the other competent
+ * colleagues so nothing important is lost between chats.
+ */
+export function planTeamHandoffs(input: {
+  from: AssistantId;
+  message: string;
+  draft?: EntryInput | null | undefined;
+  suggestion?: HandoffSuggestion | null | undefined;
+}): HandoffSuggestion[] {
+  const result: HandoffSuggestion[] = [];
+  const seen = new Set<AssistantId>();
+  const add = (to: AssistantId, reason: string) => {
+    if (to === input.from || seen.has(to)) return;
+    seen.add(to);
+    result.push({ to, reason: reason.trim() || "Supporto operativo richiesto dalla collega." });
+  };
+
+  if (input.suggestion && input.suggestion.to !== input.from) {
+    add(
+      input.suggestion.to,
+      input.suggestion.reason.trim() ||
+        "Serve il supporto di una collega per completare la richiesta.",
+    );
+  }
+
+  const kind = input.draft?.kind;
+  const message = input.message;
+  if (kind === "lavori") {
+    add("giulia", "Preparare o aggiornare il preventivo/ordine con il listino.");
+    if (input.from === "giulia") {
+      add("marta", "Verificare misure e preparare la distinta materiali per il lavoro.");
+      if ((input.draft?.amount ?? 0) > 0) {
+        add("elena", "Preparare la fattura di acconto (30%) e controllare gli incassi.");
+      }
+      if (input.draft?.status === "Preventivo" || input.draft?.status === "Inviato") {
+        add("sofia", "Inviare o richiamare il preventivo con il cliente.");
+      }
+    }
+  } else if (kind === "fatture") {
+    add("elena", "Controllare la fattura e gli incassi collegati.");
+    if (input.from === "elena" && input.draft?.status === "Da incassare") {
+      add("sofia", "Preparare il sollecito cortese o il messaggio al cliente.");
+    }
+  } else if (kind === "agenda") {
+    add("sofia", "Fissare e comunicare l’appuntamento in agenda.");
+    if (input.from === "sofia" && /sopralluog|rilievo|misur|posa|cantiere/i.test(message)) {
+      add("marta", "Preparare checklist di sopralluogo/posa e verifica misure.");
+    }
+  } else if (kind === "email") {
+    add("sofia", "Revisionare e preparare l’invio della comunicazione al cliente.");
+  } else if (kind === "clienti") {
+    add("sofia", "Aggiornare la scheda cliente e i recapiti.");
+  } else if (kind === "listino") {
+    add("giulia", "Verificare la voce di listino e il suo uso nei preventivi.");
+  }
+
+  for (const route of HANDOFF_ROUTES) {
+    if (route.pattern.test(message)) add(route.to, route.reason);
+  }
+
+  return result;
+}
+
 export function assistantLabel(id: AssistantId): string {
   return assistants.find((assistant) => assistant.id === id)?.name ?? id;
 }

@@ -185,6 +185,24 @@ describe("Office demo UI & confirmation rules", () => {
     expect(await screen.findByText(/Esempio dimostrativo: sono Sofia/i)).toBeInTheDocument();
   });
 
+  it("forwards a command to the competent colleague automatically in demo mode", async () => {
+    await renderOffice("panoramica");
+
+    const chatBtn = await screen.findByRole("button", {
+      name: /Parla con Sofia/i,
+    });
+    fireEvent.click(chatBtn);
+
+    const input = await screen.findByLabelText(/Messaggio per Sofia/i);
+    fireEvent.change(input, {
+      target: { value: "Prepara un preventivo per il cliente Rossi" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Invia a Sofia/i }));
+
+    expect(await screen.findByText(/Inoltro automatico a Giulia/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Apri chat di Giulia/i })).toBeInTheDocument();
+  });
+
   it("shows internal-only notices on fatture and email sections", async () => {
     const { unmount } = await renderOffice("fatture");
     expect(

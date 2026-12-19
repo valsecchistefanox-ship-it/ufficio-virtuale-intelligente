@@ -99,6 +99,7 @@ import {
   assistantLabel,
   buildHandoffDraft,
   defaultHandoffTemplates,
+  planTeamHandoffs,
   type HandoffSuggestion,
   type TeamHandoff,
 } from "@/lib/office/collaboration";
@@ -1618,6 +1619,34 @@ export function Office({
           onHandoffAndChat={(suggestion, message) =>
             confirmHandoff(chatId, suggestion, message, true)
           }
+          onAutoHandoff={async (suggestion, message) => {
+            if (!demo) return null;
+            const draft = buildHandoffDraft({
+              from: chatId,
+              to: suggestion.to,
+              reason: suggestion.reason,
+              message,
+              office,
+            });
+            const handoff: TeamHandoff = {
+              id: crypto.randomUUID(),
+              from: chatId,
+              to: suggestion.to,
+              title: draft.title,
+              context: draft.context,
+              status: "Da prendere in carico",
+              createdAt: new Date().toISOString(),
+              ...(draft.relatedClient ? { relatedClient: draft.relatedClient } : {}),
+              ...(draft.relatedJob ? { relatedJob: draft.relatedJob } : {}),
+            };
+            const saved = await addManualHandoff(handoff);
+            return saved ? handoff : null;
+          }}
+          onOpenHandoff={(handoff) => {
+            setChatPrefill(`${handoff.title}\n\n${handoff.context}`);
+            setChatId(handoff.to);
+            setNotice(`Chat di ${assistantLabel(handoff.to)} aperta con il passaggio di consegne.`);
+          }}
         />
       )}
       {configOpen && (
@@ -2303,6 +2332,8 @@ function Chat({
   onHandoffsSync,
   onHandoff,
   onHandoffAndChat,
+  onAutoHandoff,
+  onOpenHandoff,
 }: {
   id: AssistantId;
   demo: boolean;
@@ -2313,6 +2344,8 @@ function Chat({
   onHandoffsSync?: (handoffs: TeamHandoff[]) => void;
   onHandoff: (suggestion: HandoffSuggestion, message: string) => Promise<boolean>;
   onHandoffAndChat: (suggestion: HandoffSuggestion, message: string) => Promise<boolean>;
+  onAutoHandoff: (suggestion: HandoffSuggestion, message: string) => Promise<TeamHandoff | null>;
+  onOpenHandoff: (handoff: TeamHandoff) => void;
 }) {
   const a = assistants.find((a) => a.id === id)!;
   const [input, setInput] = useState(prefill);
@@ -2321,6 +2354,7 @@ function Chat({
   const [warning, setWarning] = useState("");
   const [handoffPending, setHandoffPending] = useState(false);
   const [suggestion, setSuggestion] = useState<HandoffSuggestion | null>(null);
+  const [autoHandoffs, setAutoHandoffs] = useState<TeamHandoff[]>([]);
   const [lastQuestion, setLastQuestion] = useState("");
   const [sources, setSources] = useState<KnowledgeSearchHit[]>([]);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -2361,6 +2395,11 @@ function Chat({
       setError("");
       setWarning("warning" in answer && answer.warning ? answer.warning : "");
       if (Array.isArray(answer.handoffs)) onHandoffsSync?.(answer.handoffs);
+      setAutoHandoffs(
+        "createdHandoffs" in answer && Array.isArray(answer.createdHandoffs)
+          ? answer.createdHandoffs
+          : [],
+      );
       setSuggestion(answer.handoff && answer.handoff.to !== id ? answer.handoff : null);
       setSources(answer.provider === "lovable-gateway" ? (answer.sources ?? []) : []);
       setInput("");
@@ -2398,13 +2437,14 @@ function Chat({
       setAttachmentError(`Puoi allegare al massimo ${MAX_CHAT_ATTACHMENTS} file.`);
     }
   };
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const text = input.trim() || (attachments.length ? "Analizza gli allegati." : "");
     if (!text) return;
     setError("");
     setWarning("");
     setSuggestion(null);
+    setAutoHandoffs([]);
     setSources([]);
     setAttachmentError("");
     setLastQuestion(text);
@@ -2422,6 +2462,13 @@ function Chat({
       ]);
       setInput("");
       setAttachments([]);
+      const planned = planTeamHandoffs({ from: id, message: text });
+      const created: TeamHandoff[] = [];
+      for (const item of planned) {
+        const handoff = await onAutoHandoff(item, text);
+        if (handoff) created.push(handoff);
+      }
+      if (created.length > 0) setAutoHandoffs(created);
     } else {
       // Server-owned handoffs are loaded by the server function; the client
       // never sends a forged handoff list into the AI context.
@@ -2555,7 +2602,42 @@ function Chat({
               </small>
             </div>
           )}
-          {suggestion && (
+          {autoHandoffs.length > 0 && (
+            <div className="handoff-suggestion" role="status">
+              <strong>
+                {autoHandoffs.length === 1
+                  ? `Inoltro automatico a ${assistantLabel(autoHandoffs[0]!.to)}`
+                  : `Inoltro automatico a ${autoHandoffs.length} colleghe`}
+              </strong>
+              <p>
+                Il contesto della richiesta è già stato passato alle colleghe competenti. Puoi
+                aprire la loro chat per proseguire il lavoro.
+              </p>
+              <div style={{ display: "grid", gap: "0.5rem" }}>
+                {autoHandoffs.map((handoff) => (
+                  <div
+                    key={handoff.id}
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "0.5rem",
+                    }}
+                  >
+                    <span>
+                      <strong>{assistantLabel(handoff.to)}</strong> · {handoff.title}
+                    </span>
+                    <button type="button" className="button" onClick={() => onOpenHandoff(handoff)}>
+                      <MessageSquare size={14} />
+                      Apri chat di {assistantLabel(handoff.to)}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {autoHandoffs.length === 0 && suggestion && (
             <div className="handoff-suggestion" role="status">
               <strong>Passaggio consigliato a {assistantLabel(suggestion.to)}</strong>
               <p>{suggestion.reason}</p>
