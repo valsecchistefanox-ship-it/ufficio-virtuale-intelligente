@@ -69,50 +69,99 @@ function OfficeSectionPage() {
   useEffect(() => {
     let active = true;
     let subscription: { unsubscribe: () => void } | undefined;
+    let redirectTimer: ReturnType<typeof setTimeout> | undefined;
+    let resolved = false;
+
+    // Al ritorno da Google OAuth i token possono essere nell'hash o come ?code=…
+    // In quel caso il client Supabase sta ancora completando lo scambio: diamo più tempo.
+    const hasOAuthCallback =
+      typeof window !== "undefined" &&
+      (() => {
+        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+        const searchParams = new URLSearchParams(window.location.search.replace(/^\?/, ""));
+        return (
+          hashParams.has("access_token") ||
+          hashParams.has("refresh_token") ||
+          hashParams.has("error_description") ||
+          searchParams.has("code") ||
+          searchParams.has("error_description")
+        );
+      })();
+    const redirectGraceMs = hasOAuthCallback ? 6000 : 1500;
+
+    const clearRedirectTimer = () => {
+      if (redirectTimer !== undefined) {
+        clearTimeout(redirectTimer);
+        redirectTimer = undefined;
+      }
+    };
+
+    const markAuthenticated = (id: string) => {
+      if (!active) return;
+      resolved = true;
+      clearRedirectTimer();
+      setUserId(id);
+      setAuthState("authenticated");
+    };
+
+    // Diamo al client Supabase e al listener onAuthStateChange il tempo di completare
+    // lo scambio token OAuth prima di considerare l'utente non autenticato.
+    const scheduleAuthRedirect = () => {
+      if (!active || resolved || redirectTimer !== undefined) return;
+      redirectTimer = setTimeout(() => {
+        redirectTimer = undefined;
+        if (!active || resolved) return;
+        setUserId(null);
+        setAuthState("unauthenticated");
+        navigate({ to: "/auth", replace: true });
+      }, redirectGraceMs);
+    };
+
     try {
       supabase.auth
         .getSession()
         .then(({ data }) => {
           if (!active) return;
           if (data.session) {
-            setUserId(data.session.user.id);
-            setAuthState("authenticated");
-          } else {
-            setUserId(null);
-            setAuthState("unauthenticated");
-            navigate({ to: "/auth", replace: true });
+            markAuthenticated(data.session.user.id);
+          } else if (!hasOAuthCallback) {
+            // Sessione assente: il listener onAuthStateChange ha comunque la precedenza
+            // se nel frattempo arriva SIGNED_IN / INITIAL_SESSION con sessione valida.
+            scheduleAuthRedirect();
           }
         })
         .catch((sessionError) => {
           if (!active) return;
           console.warn("Supabase session unavailable", sessionError);
-          setUserId(null);
-          setAuthState("unauthenticated");
-          navigate({ to: "/auth", replace: true });
+          scheduleAuthRedirect();
         });
 
-      const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
         if (!active) return;
         if (session) {
-          setUserId(session.user.id);
-          setAuthState("authenticated");
-        } else {
+          markAuthenticated(session.user.id);
+        } else if (event === "SIGNED_OUT") {
+          resolved = false;
+          clearRedirectTimer();
           setUserId(null);
           setAuthState("unauthenticated");
           navigate({ to: "/auth", replace: true });
+        } else if (event === "INITIAL_SESSION" || event === "SIGNED_IN") {
+          // Fallback solo dopo il grace period, così lo scambio OAuth iniziale
+          // non viene interrotto da un redirect prematuro.
+          scheduleAuthRedirect();
         }
       });
       subscription = listener.subscription;
     } catch (authError) {
       // Missing cloud configuration: fall back to the auth page instead of a blank screen.
       console.warn("Supabase auth unavailable", authError);
-      setUserId(null);
-      setAuthState("unauthenticated");
-      navigate({ to: "/auth", replace: true });
+      scheduleAuthRedirect();
     }
 
     return () => {
       active = false;
+      clearRedirectTimer();
       subscription?.unsubscribe();
     };
   }, [navigate]);

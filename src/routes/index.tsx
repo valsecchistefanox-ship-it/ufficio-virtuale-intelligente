@@ -68,27 +68,43 @@ function Index() {
 
   useEffect(() => {
     let active = true;
+    let subscription: { unsubscribe: () => void } | undefined;
+    const navigateToOffice = () => {
+      navigate({
+        to: "/ufficio/$section",
+        params: { section: "panoramica" },
+        replace: true,
+      });
+    };
     try {
       supabase.auth
         .getSession()
         .then(({ data }) => {
           if (active && data.session) {
-            navigate({
-              to: "/ufficio/$section",
-              params: { section: "panoramica" },
-              replace: true,
-            });
+            navigateToOffice();
           }
         })
         .catch(() => {
           // Nessuna sessione disponibile: la landing resta visibile.
         });
+
+      const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+        if (!active) return;
+        if (
+          session &&
+          (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "TOKEN_REFRESHED")
+        ) {
+          navigateToOffice();
+        }
+      });
+      subscription = authListener.subscription;
     } catch (error) {
       // Missing Supabase configuration: keep the landing page usable.
       console.warn("Supabase session check unavailable", error);
     }
     return () => {
       active = false;
+      subscription?.unsubscribe();
     };
   }, [navigate]);
 
