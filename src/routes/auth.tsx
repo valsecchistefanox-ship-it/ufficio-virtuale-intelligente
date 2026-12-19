@@ -38,6 +38,75 @@ const GOOGLE_WORKSPACE_SCOPES = [
   "https://www.googleapis.com/auth/contacts.readonly",
 ].join(" ");
 
+/** Verifica che il provider Google nativo di Supabase sia configurato. */
+async function checkSupabaseGoogleProvider(): Promise<{ ready: boolean; detail?: string }> {
+  const supabaseUrl = (import.meta.env["VITE_SUPABASE_URL"] as string | undefined)?.replace(
+    /\/+$/,
+    "",
+  );
+  const supabaseKey = import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] as string | undefined;
+  if (!supabaseUrl || !supabaseKey || typeof window === "undefined") return { ready: true };
+  try {
+    const response = await fetch(
+      `${supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(`${window.location.origin}/auth`)}`,
+      {
+        headers: { apikey: supabaseKey },
+        redirect: "manual",
+        cache: "no-store",
+      },
+    );
+    if (response.type === "opaqueredirect" || response.status === 0 || response.ok) {
+      return { ready: true };
+    }
+    let detail = `HTTP ${response.status}`;
+    try {
+      const body = (await response.json()) as { msg?: string; error_description?: string };
+      detail = body.msg ?? body.error_description ?? detail;
+    } catch {
+      // Manteniamo lo status HTTP come dettaglio.
+    }
+    return { ready: false, detail };
+  } catch {
+    // Se il preflight non è possibile tentiamo comunque il redirect gestito da Supabase.
+    return { ready: true };
+  }
+}
+
+/** Rileva il broker OAuth di Lovable, disponibile solo sull'hosting Lovable. */
+async function hasLovableOAuthBroker(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  try {
+    const params = new URLSearchParams({
+      provider: "google",
+      redirect_uri: `${window.location.origin}/auth`,
+      state: "probe",
+    });
+    const response = await fetch(`/~oauth/initiate?${params.toString()}`, {
+      method: "GET",
+      redirect: "manual",
+      cache: "no-store",
+    });
+    if (response.type === "opaqueredirect" || response.status === 0) return true;
+    const contentType = response.headers.get("content-type") ?? "";
+    return response.ok && !contentType.includes("text/html");
+  } catch {
+    return false;
+  }
+}
+
+function googleUnavailableMessage(detail?: string): string {
+  if (detail && /missing OAuth secret/i.test(detail)) {
+    return "Accesso con Google non configurato: manca il Client Secret in Supabase → Authentication → Providers → Google.";
+  }
+  if (detail && /missing OAuth client/i.test(detail)) {
+    return "Accesso con Google non configurato: manca il Client ID in Supabase → Authentication → Providers → Google.";
+  }
+  if (detail && /provider is not enabled/i.test(detail)) {
+    return "Accesso con Google non abilitato in Supabase → Authentication → Providers.";
+  }
+  return "Accesso con Google non disponibile: verifica il provider Google in Supabase e il redirect URL /auth.";
+}
+
 function AuthPage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
@@ -155,27 +224,55 @@ function AuthPage() {
     setPending(true);
     try {
       const redirectUri = `${window.location.origin}/auth`;
-      const result = await lovable.auth.signInWithOAuth("google", {
-        redirect_uri: redirectUri,
-        extraParams: {
-          scope: GOOGLE_WORKSPACE_SCOPES,
-          access_type: "offline",
-          prompt: "consent",
-        },
-      });
-      if ("error" in result && result.error) {
-        setError(
-          result.error instanceof Error ? result.error.message : "Accesso con Google non riuscito.",
-        );
+      const provider = await checkSupabaseGoogleProvider();
+
+      if (provider.ready) {
+        const { error: oauthError } = await supabase.auth.signInWithOAuth({
+          provider: "google",
+          options: {
+            redirectTo: redirectUri,
+            scopes: GOOGLE_WORKSPACE_SCOPES,
+            queryParams: {
+              access_type: "offline",
+              prompt: "consent",
+            },
+          },
+        });
+        if (oauthError) {
+          setError(oauthError.message || "Accesso con Google non riuscito.");
+        }
         return;
       }
-      if (!("redirected" in result && result.redirected)) {
-        navigate({
-          to: "/ufficio/$section",
-          params: { section: "panoramica" },
-          replace: true,
+
+      // Fallback: sulle anteprime Lovable il broker OAuth può usare l'app Google gestita.
+      if (await hasLovableOAuthBroker()) {
+        const result = await lovable.auth.signInWithOAuth("google", {
+          redirect_uri: redirectUri,
+          extraParams: {
+            scope: GOOGLE_WORKSPACE_SCOPES,
+            access_type: "offline",
+            prompt: "consent",
+          },
         });
+        if ("error" in result && result.error) {
+          setError(
+            result.error instanceof Error
+              ? result.error.message
+              : "Accesso con Google non riuscito.",
+          );
+          return;
+        }
+        if (!("redirected" in result && result.redirected)) {
+          navigate({
+            to: "/ufficio/$section",
+            params: { section: "panoramica" },
+            replace: true,
+          });
+        }
+        return;
       }
+
+      setError(googleUnavailableMessage(provider.detail));
     } catch (oauthError) {
       console.warn("Supabase OAuth unavailable", oauthError);
       setCloudUnavailable(true);
