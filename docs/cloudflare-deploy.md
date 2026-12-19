@@ -45,6 +45,28 @@ Le stesse variabili senza prefisso `VITE_` sono usate lato SSR/Worker:
 | `LOVABLE_CRON_SECRET_PREVIOUS` | opzionale                        | Rotazione senza downtime                                 |
 | `OFFICE_AI_MODEL`              | opzionale                        | Default `openai/gpt-6-astra`                             |
 
+## Anteprima locale della build
+
+Dopo `npm run build`, la build Nitro/Cloudflare si trova in `.output/`. L'anteprima usa
+Wrangler, che deve essere disponibile nell'ambiente (installato nel progetto oppure scaricato
+da `npx` con rete attiva):
+
+```sh
+npm run preview
+# equivalente a: nitro preview -> npx wrangler --cwd ./ dev
+```
+
+In alternativa puoi avviare direttamente Wrangler dalla cartella generata:
+
+```sh
+npx wrangler --cwd .output/server dev
+```
+
+In un ambiente senza rete e senza Wrangler installato, `npm run preview` non può avviare il
+runtime Cloudflare: usa Lovable Cloud, `npm run dev` per lo sviluppo locale oppure installa
+Wrangler in un ambiente con accesso a Internet. Lo sviluppo locale con `npm run dev` non
+richiede Wrangler.
+
 ## 3. Lovable Cloud
 
 - Le variabili pubbliche `VITE_*` sono gestite da Lovable Cloud.

@@ -94,15 +94,17 @@ Sezioni dell'ufficio: `panoramica`, `impiegate`, `clienti`, `lavori`, `listino`,
   `user_id = auth.uid()`. Le migrazioni sono in `drizzle/migrations/` e vanno applicate tramite
   Lovable, senza modificarle a mano.
 - **Estensioni operative** (fornitori, magazzino, rilievi, posa, archivio documentale,
-  post-vendita, automazioni, registro attività): persistite per ora nel `localStorage` del
-  browser con chiave separata per `userId` (demo separata). Sono incluse nei backup JSON e nel
-  ripristino.
+  post-vendita, automazioni, registro attività): per gli utenti autenticati sono sincronizzate su
+  Lovable Cloud come snapshot JSON validato con revisione nel record riservato
+  `__office_extensions__` di `assistant_skills` (RLS per utente, controllo di concorrenza). Il
+  `localStorage` per `userId` resta come cache/fallback offline (la demo è solo locale) e le
+  estensioni sono incluse nei backup JSON e nel ripristino. La migrazione alle tabelle
+  normalizzate è descritta in
+  [`docs/lovable-cloud-persistence-spec.md`](docs/lovable-cloud-persistence-spec.md) e va applicata
+  tramite Lovable.
 - **Passaggi di consegne**: per gli utenti autenticati sono salvati su Lovable Cloud nel record
   riservato `__office_handoffs__` di `assistant_skills` (RLS per utente, massimo 40 elementi) e
   inclusi in esportazione/ripristino backup; nella demo restano nel `localStorage`.
-- **Persistenza cloud delle estensioni**: specifica pronta in
-  [`docs/lovable-cloud-persistence-spec.md`](docs/lovable-cloud-persistence-spec.md), da applicare
-  tramite Lovable per migrare le estensioni su Supabase con RLS e concorrenza ottimistica.
 - **Profilo aziendale esteso** (P.IVA/CF, sede, logo, IBAN, condizioni di pagamento, diciture
   documenti, configurazione connettori): oltre ai campi core di `office_settings`, viene salvato
   in un record JSON riservato (`__company_profile__`) in `assistant_skills`, protetto dalla stessa
@@ -118,6 +120,9 @@ scegliere "Configura più tardi". I dati sono modificabili in **Impostazioni →
 configurazione**, che include anche l'**Hub connessioni API** (Google Workspace/Gmail, Google
 Calendar, WhatsApp Business/Twilio) con campi per i dati non segreti. Le chiavi private restano
 nei secret di Lovable Cloud/Cloudflare e non vengono mai salvate nel browser né esportate.
+
+Per attivare l'accesso Google reale (Client ID/Secret, redirect URL e scope Gmail/Calendar/Rubrica)
+segui la guida passo passo in [`docs/google-oauth-setup.md`](docs/google-oauth-setup.md).
 
 ## Sicurezza e regole operative
 

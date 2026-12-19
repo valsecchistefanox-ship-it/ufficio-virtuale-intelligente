@@ -18,6 +18,7 @@ import {
   serializeCompanyProfile,
 } from "./office/company-profile";
 import { handoffSchema } from "./office/workspace-store";
+import { cloudWorkspaceExtensionsSchema } from "./office/extensions";
 import { quoteAssistantRequestSchema } from "./office/quote-assistant";
 import { enforceRateLimit } from "./knowledge/rate-limit";
 
@@ -425,6 +426,27 @@ export const importHandoffs = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { importHandoffsForUser } = await import("./office/handoffs.server");
     return importHandoffsForUser(context.supabase, context.userId, data.handoffs);
+  });
+
+export const getWorkspaceExtensions = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { loadWorkspaceExtensionsForUser } = await import("./office/extensions.server");
+    return loadWorkspaceExtensionsForUser(context.supabase, context.userId);
+  });
+
+export const saveWorkspaceExtensions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    z.object({
+      extensions: cloudWorkspaceExtensionsSchema,
+      expectedRevision: z.number().int().min(0).optional(),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    enforceRateLimit("workspace_write", context.userId);
+    const { saveWorkspaceExtensionsForUser } = await import("./office/extensions.server");
+    return saveWorkspaceExtensionsForUser(context.supabase, context.userId, data);
   });
 
 export const analyzeQuoteAssistant = createServerFn({ method: "POST" })

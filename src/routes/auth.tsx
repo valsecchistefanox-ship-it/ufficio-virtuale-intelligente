@@ -95,16 +95,17 @@ async function hasLovableOAuthBroker(): Promise<boolean> {
 }
 
 function googleUnavailableMessage(detail?: string): string {
+  const guide = " Guida: docs/google-oauth-setup.md.";
   if (detail && /missing OAuth secret/i.test(detail)) {
-    return "Accesso con Google non configurato: manca il Client Secret in Supabase → Authentication → Providers → Google.";
+    return `Accesso con Google non configurato: manca il Client Secret in Supabase → Authentication → Providers → Google.${guide}`;
   }
   if (detail && /missing OAuth client/i.test(detail)) {
-    return "Accesso con Google non configurato: manca il Client ID in Supabase → Authentication → Providers → Google.";
+    return `Accesso con Google non configurato: manca il Client ID in Supabase → Authentication → Providers → Google.${guide}`;
   }
   if (detail && /provider is not enabled/i.test(detail)) {
-    return "Accesso con Google non abilitato in Supabase → Authentication → Providers.";
+    return `Accesso con Google non abilitato in Supabase → Authentication → Providers.${guide}`;
   }
-  return "Accesso con Google non disponibile: verifica il provider Google in Supabase e il redirect URL /auth.";
+  return `Accesso con Google non disponibile: verifica il provider Google in Supabase e il redirect URL /auth.${guide}`;
 }
 
 function AuthPage() {

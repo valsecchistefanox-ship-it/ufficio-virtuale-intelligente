@@ -13,6 +13,7 @@ import {
 } from "./model";
 import { COMPANY_PROFILE_SKILL_ID, parseCompanyProfile } from "./company-profile";
 import { HANDOFFS_SKILL_ID } from "./handoffs";
+import { EXTENSIONS_SKILL_ID } from "./extensions";
 import { isMissingColumnError, isMissingRelationError } from "./db-errors";
 export const tables = {
   clienti: "clients",
@@ -187,7 +188,9 @@ export async function readOffice(
   const profileRecord = allSkills.find((skill) => skill.assistant_id === COMPANY_PROFILE_SKILL_ID);
   const assistantSkills = allSkills.filter(
     (skill) =>
-      skill.assistant_id !== COMPANY_PROFILE_SKILL_ID && skill.assistant_id !== HANDOFFS_SKILL_ID,
+      skill.assistant_id !== COMPANY_PROFILE_SKILL_ID &&
+      skill.assistant_id !== HANDOFFS_SKILL_ID &&
+      skill.assistant_id !== EXTENSIONS_SKILL_ID,
   );
   const coreSettings = settingsUnavailable
     ? { ...baseSettings, owner_name: "" }

@@ -23,6 +23,7 @@ export const RATE_LIMITS: Record<string, RateLimitRule> = {
   upload_create: { windowMs: 60_000, max: 60 },
   document_process: { windowMs: 60_000, max: 30 },
   analysis: { windowMs: 60_000, max: 20 },
+  workspace_write: { windowMs: 60_000, max: 60 },
   frame_upload: { windowMs: 60_000, max: 60 },
   chat: { windowMs: 60_000, max: 30 },
 };

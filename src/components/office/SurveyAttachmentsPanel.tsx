@@ -24,11 +24,13 @@ export function SurveyAttachmentsPanel({
   demo,
   onAppendNotes,
   onNotice,
+  onAttachmentsChange,
 }: {
   entry: EntryInput;
   demo: boolean;
   onAppendNotes: (text: string) => void;
   onNotice: (text: string, tone?: "success" | "error") => void;
+  onAttachmentsChange?: (attachments: SurveyAttachment[]) => void;
 }) {
   const analyzeFn = useServerFn(analyzeSurvey);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -39,8 +41,13 @@ export function SurveyAttachmentsPanel({
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
+  const currentAttachments = (nextFiles: File[]) =>
+    nextFiles
+      .map((file) => uploadedRef.current.get(file))
+      .filter((item): item is SurveyAttachment => Boolean(item));
+
   const addFiles = (selected: FileList | null) => {
-    if (!selected?.length) return;
+    if (!selected?.length || pending) return;
     const incoming = Array.from(selected);
     try {
       validateSurveyFiles(
@@ -55,6 +62,28 @@ export function SurveyAttachmentsPanel({
       return;
     }
     setFiles((current) => [...current, ...incoming]);
+  };
+
+  const removeFile = (index: number) => {
+    if (pending) return;
+    const removed = files[index];
+    if (!removed) return;
+    const nextFiles = files.filter((_, position) => position !== index);
+    setFiles(nextFiles);
+    const attachment = uploadedRef.current.get(removed);
+    if (!attachment || nextFiles.includes(removed)) return;
+    uploadedRef.current.delete(removed);
+    onAttachmentsChange?.(currentAttachments(nextFiles));
+    if (demo) return;
+    void supabase.storage
+      .from(BUCKET)
+      .remove([attachment.path])
+      .then(({ error: removeError }) => {
+        if (removeError) console.warn("Survey attachment cleanup failed", removeError.message);
+      })
+      .catch((cleanupError) => {
+        console.warn("Survey attachment cleanup failed", cleanupError);
+      });
   };
 
   const analyze = async () => {
@@ -104,6 +133,7 @@ export function SurveyAttachmentsPanel({
         uploaded.push(attachment);
         newlyUploaded.push(attachment);
       }
+      onAttachmentsChange?.(uploaded);
       const result = await analyzeFn({
         data: {
           entry: { ...entry, kind: "lavori" },
@@ -122,12 +152,17 @@ export function SurveyAttachmentsPanel({
     } catch (analysisError) {
       if (newlyUploaded.length > 0) {
         const paths = newlyUploaded.map((file) => file.path);
-        const { error: removeError } = await supabase.storage.from(BUCKET).remove(paths);
-        if (removeError) console.warn("Survey attachment cleanup failed", removeError.message);
-        else {
-          for (const [file, attachment] of uploadedRef.current) {
-            if (paths.includes(attachment.path)) uploadedRef.current.delete(file);
+        try {
+          const { error: removeError } = await supabase.storage.from(BUCKET).remove(paths);
+          if (removeError) console.warn("Survey attachment cleanup failed", removeError.message);
+          else {
+            for (const [file, attachment] of uploadedRef.current) {
+              if (paths.includes(attachment.path)) uploadedRef.current.delete(file);
+            }
+            onAttachmentsChange?.(currentAttachments(files));
           }
+        } catch (cleanupError) {
+          console.warn("Survey attachment cleanup failed", cleanupError);
         }
       }
       setError(analysisError instanceof Error ? analysisError.message : "Analisi non riuscita.");
@@ -154,12 +189,18 @@ export function SurveyAttachmentsPanel({
             accept={ACCEPT}
             multiple
             aria-label="Seleziona file o foto del sopralluogo"
+            disabled={pending}
             onChange={(event) => {
               addFiles(event.target.files);
               event.target.value = "";
             }}
           />
-          <button type="button" className="button" onClick={() => inputRef.current?.click()}>
+          <button
+            type="button"
+            className="button"
+            disabled={pending}
+            onClick={() => inputRef.current?.click()}
+          >
             <Paperclip size={15} />
             Scegli file
           </button>
@@ -179,7 +220,8 @@ export function SurveyAttachmentsPanel({
                   type="button"
                   className="icon-button"
                   aria-label={`Rimuovi ${file.name}`}
-                  onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
+                  disabled={pending}
+                  onClick={() => removeFile(index)}
                 >
                   <Trash2 size={14} />
                 </button>

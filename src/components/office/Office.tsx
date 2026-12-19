@@ -75,6 +75,8 @@ import {
   createHandoff,
   updateHandoffStatus,
   importHandoffs,
+  getWorkspaceExtensions,
+  saveWorkspaceExtensions as saveWorkspaceExtensionsRemote,
 } from "@/lib/office.functions";
 import {
   assistants,
@@ -124,6 +126,11 @@ import {
   saveWorkspaceExtensions,
   type WorkspaceExtensions,
 } from "@/lib/office/workspace-store";
+import {
+  fromCloudWorkspaceExtensions,
+  toCloudWorkspaceExtensions,
+  type CloudWorkspaceExtensions,
+} from "@/lib/office/extensions";
 import { ClientDossierModal } from "./ClientDossierModal";
 import { ConfiguratorModal } from "./ConfiguratorModal";
 import { Modal } from "./Modal";
@@ -240,6 +247,11 @@ export function Office({
   );
   const extensionsRef = useRef(extensions);
   extensionsRef.current = extensions;
+  const profileRef = useRef<string | null>(profileId);
+  profileRef.current = profileId;
+  const cloudRevisionRef = useRef(0);
+  const cloudAppliedRef = useRef<string | null>(null);
+  const cloudSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const qc = useQueryClient();
   const navigate = useNavigate();
   useEffect(() => {
@@ -253,6 +265,10 @@ export function Office({
     }
     setProfileId(null);
     setExtensionsReady(false);
+    setStorageWarning(null);
+    cloudRevisionRef.current = 0;
+    cloudAppliedRef.current = null;
+    cloudSaveQueueRef.current = Promise.resolve();
     supabase.auth
       .getUser()
       .then(({ data, error }) => {
@@ -265,8 +281,9 @@ export function Office({
         const user = data.user;
         setEmail(user.email ?? "");
         setProfileId(user.id);
-        setExtensions(loadUserWorkspaceExtensions(user.id, user.email ?? undefined));
-        setExtensionsReady(true);
+        const localWorkspace = loadUserWorkspaceExtensions(user.id, user.email ?? undefined);
+        extensionsRef.current = localWorkspace;
+        setExtensions(localWorkspace);
       })
       .catch((error) => {
         if (!active) return;
@@ -278,6 +295,45 @@ export function Office({
     };
   }, [demo]);
   const storageScope = demo ? "demo" : profileId;
+  const getExtensionsFn = useServerFn(getWorkspaceExtensions);
+  const saveExtensionsFn = useServerFn(saveWorkspaceExtensionsRemote);
+  const enqueueCloudSave = (snapshot: WorkspaceExtensions) => {
+    if (demo || !profileId) return;
+    const userId = profileId;
+    let payload: CloudWorkspaceExtensions;
+    try {
+      payload = toCloudWorkspaceExtensions(snapshot);
+    } catch (error) {
+      console.error("Office workspace snapshot invalid", error);
+      setStorageWarning(
+        "Lo spazio di lavoro contiene dati non validi: salvataggio cloud non eseguito.",
+      );
+      return;
+    }
+    cloudSaveQueueRef.current = cloudSaveQueueRef.current
+      .then(async () => {
+        if (profileRef.current !== userId) return;
+        const result = await saveExtensionsFn({
+          data: { extensions: payload, expectedRevision: cloudRevisionRef.current },
+        });
+        if (profileRef.current !== userId) return;
+        if (result.conflict) {
+          setStorageWarning(
+            "Un altro dispositivo ha aggiornato lo spazio di lavoro: ricarica la pagina per allineare le modifiche.",
+          );
+          return;
+        }
+        cloudRevisionRef.current = result.revision;
+        setStorageWarning(null);
+      })
+      .catch((error) => {
+        console.error("Office workspace cloud persist failed", error);
+        if (profileRef.current !== userId) return;
+        setStorageWarning(
+          "Salvataggio cloud non riuscito: i dati restano salvati in questo browser. Esporta un backup o riprova più tardi.",
+        );
+      });
+  };
   const updateExtensions = (
     updater: (prev: WorkspaceExtensions) => WorkspaceExtensions,
     activity?: { actor: string; action: string; detail: string },
@@ -313,7 +369,8 @@ export function Office({
     }
     extensionsRef.current = withLog;
     setExtensions(withLog);
-    setStorageWarning(null);
+    if (demo) setStorageWarning(null);
+    else enqueueCloudSave(withLog);
     return true;
   };
   const saveFn = useServerFn(saveEntry);
@@ -324,11 +381,60 @@ export function Office({
   const createHandoffFn = useServerFn(createHandoff);
   const updateHandoffStatusFn = useServerFn(updateHandoffStatus);
   const importHandoffsFn = useServerFn(importHandoffs);
+  const extensionsQuery = useQuery({
+    queryKey: ["office-extensions", profileId],
+    queryFn: () => getExtensionsFn(),
+    enabled: !demo && Boolean(profileId),
+    retry: false,
+    staleTime: Infinity,
+  });
   const handoffsQuery = useQuery({
     queryKey: ["office-handoffs", profileId],
     queryFn: () => getHandoffsFn(),
     enabled: !demo && Boolean(profileId),
   });
+  useEffect(() => {
+    if (demo || !profileId) return;
+    if (cloudAppliedRef.current === profileId) return;
+    if (extensionsQuery.isSuccess) {
+      cloudAppliedRef.current = profileId;
+      const snapshot = extensionsQuery.data;
+      if (snapshot?.extensions) {
+        const hydrated = fromCloudWorkspaceExtensions(snapshot.extensions);
+        cloudRevisionRef.current = snapshot.revision;
+        const cached = saveWorkspaceExtensions(profileId, hydrated);
+        extensionsRef.current = hydrated;
+        setExtensions(hydrated);
+        setStorageWarning(
+          cached
+            ? null
+            : "Spazio cloud caricato, ma la cache locale del browser non è disponibile.",
+        );
+        setExtensionsReady(true);
+      } else {
+        cloudRevisionRef.current = snapshot?.revision ?? 0;
+        setExtensionsReady(true);
+        setStorageWarning(null);
+        enqueueCloudSave(extensionsRef.current);
+      }
+      return;
+    }
+    if (extensionsQuery.isError) {
+      cloudAppliedRef.current = profileId;
+      setExtensionsReady(true);
+      setStorageWarning(
+        "Persistenza cloud non disponibile: per ora le modifiche restano salvate solo in questo browser. Esporta un backup o riprova più tardi.",
+      );
+    }
+    // enqueueCloudSave and server functions are stable component closures for this render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demo, profileId, extensionsQuery.isSuccess, extensionsQuery.isError, extensionsQuery.data]);
+  useEffect(
+    () => () => {
+      profileRef.current = null;
+    },
+    [],
+  );
   const serverHandoffs = handoffsQuery.data?.handoffs ?? [];
   const visibleHandoffs: TeamHandoff[] = demo ? extensions.handoffs : serverHandoffs;
   const setHandoffsCache = (handoffs: TeamHandoff[]) => {
@@ -755,6 +861,7 @@ export function Office({
     }
   };
   const logout = async () => {
+    profileRef.current = null;
     await qc.cancelQueries();
     qc.clear();
     await supabase.auth.signOut();
@@ -953,7 +1060,7 @@ export function Office({
           )}
           {!demo && !extensionsReady && (
             <div className="notice" role="status" aria-live="polite">
-              <span>Carico lo spazio di lavoro locale…</span>
+              <span>Carico lo spazio di lavoro…</span>
             </div>
           )}
           <div className="page-heading">

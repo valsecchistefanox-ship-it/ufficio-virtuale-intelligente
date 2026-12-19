@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { attachmentSchema } from "./attachments";
 import { type TeamHandoff } from "./collaboration";
 import { assistantSchema } from "./model";
 
@@ -32,6 +33,7 @@ export const surveySchema = z.object({
   dimensions: z.string().default(""),
   status: z.enum(["Da eseguire", "Eseguito", "Verificato"]).default("Da eseguire"),
   photoRefs: z.string().default(""),
+  attachments: z.array(attachmentSchema).max(6).optional(),
   notes: z.string().default(""),
 });
 

@@ -34,6 +34,7 @@ import type {
   TechnicalSurvey,
   WorkspaceExtensions,
 } from "@/lib/office/workspace-store";
+import type { SurveyAttachment } from "@/lib/office/attachments";
 import { SurveyAttachmentsPanel } from "./SurveyAttachmentsPanel";
 
 interface OperationsSectionProps {
@@ -73,6 +74,8 @@ export function OperationsSection({
   const [surveyDims, setSurveyDims] = useState("");
   const [surveyPhotos, setSurveyPhotos] = useState("");
   const [surveyNotes, setSurveyNotes] = useState("");
+  const [surveyAttachments, setSurveyAttachments] = useState<SurveyAttachment[]>([]);
+  const [surveyPanelKey, setSurveyPanelKey] = useState(0);
 
   // Supplier form
   const [supName, setSupName] = useState("");
@@ -120,6 +123,7 @@ export function OperationsSection({
       dimensions: surveyDims.trim() || "Misure da rilevare",
       status: "Da eseguire",
       photoRefs: surveyPhotos.trim(),
+      ...(surveyAttachments.length ? { attachments: surveyAttachments } : {}),
       notes: surveyNotes.trim(),
     };
     const saved = onUpdateExtensions((prev) => ({ ...prev, surveys: [item, ...prev.surveys] }), {
@@ -131,6 +135,8 @@ export function OperationsSection({
     setSurveyDims("");
     setSurveyPhotos("");
     setSurveyNotes("");
+    setSurveyAttachments([]);
+    setSurveyPanelKey((current) => current + 1);
     onNotice(`Rilievo salvato per ${item.jobTitle}.`);
   };
 
@@ -495,6 +501,11 @@ export function OperationsSection({
                       {srv.photoRefs && (
                         <small className="muted">Foto/allegati: {srv.photoRefs}</small>
                       )}
+                      {srv.attachments?.length ? (
+                        <small className="muted">
+                          File caricati: {srv.attachments.map((file) => file.name).join(", ")}
+                        </small>
+                      ) : null}
                     </div>
                     <div className="ops-item-actions">
                       <button
@@ -601,6 +612,7 @@ export function OperationsSection({
           <section className="panel ops-card">
             <h2>Allegati e analisi del sopralluogo</h2>
             <SurveyAttachmentsPanel
+              key={surveyPanelKey}
               entry={{
                 ...emptyEntry("lavori"),
                 title: surveyJob,
@@ -612,6 +624,7 @@ export function OperationsSection({
               onAppendNotes={(text) =>
                 setSurveyNotes((current) => (current ? `${current}\n\n${text}` : text))
               }
+              onAttachmentsChange={setSurveyAttachments}
               onNotice={onNotice}
             />
           </section>

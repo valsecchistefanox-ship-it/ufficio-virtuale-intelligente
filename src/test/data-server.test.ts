@@ -260,6 +260,14 @@ describe("Office data loading", () => {
       },
       skills: [
         { assistant_id: "__company_profile__", content: JSON.stringify(profile) },
+        {
+          assistant_id: "__office_handoffs__",
+          content: JSON.stringify({ version: 1, handoffs: [] }),
+        },
+        {
+          assistant_id: "__office_extensions__",
+          content: JSON.stringify({ version: 1, revision: 2, updatedAt: "2026-12-19" }),
+        },
         { assistant_id: "sofia", content: "Istruzioni di segreteria" },
       ],
     });

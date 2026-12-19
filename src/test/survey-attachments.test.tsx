@@ -40,13 +40,14 @@ beforeEach(() => {
   api.remove.mockResolvedValue({ error: null });
 });
 
-function renderPanel(onNotice = vi.fn()) {
+function renderPanel(onNotice = vi.fn(), onAttachmentsChange = vi.fn()) {
   return render(
     <SurveyAttachmentsPanel
       entry={{ ...emptyEntry("lavori"), title: "Box doccia" }}
       demo={false}
       onAppendNotes={vi.fn()}
       onNotice={onNotice}
+      onAttachmentsChange={onAttachmentsChange}
     />,
   );
 }
@@ -67,7 +68,8 @@ describe("Survey attachments panel recovery", () => {
   it("removes uploaded files when the analysis call fails unexpectedly", async () => {
     api.analyzeSurvey.mockRejectedValue(new Error("Rete non disponibile"));
     const onNotice = vi.fn();
-    renderPanel(onNotice);
+    const onAttachmentsChange = vi.fn();
+    renderPanel(onNotice, onAttachmentsChange);
     chooseFile();
     fillRequest();
     fireEvent.click(screen.getByRole("button", { name: /Analizza con Impiegata Tecnica/i }));
@@ -77,6 +79,51 @@ describe("Survey attachments panel recovery", () => {
     const paths = api.remove.mock.calls[0]?.[0] as string[];
     expect(paths).toHaveLength(1);
     expect(paths[0]).toMatch(/^user-1\//);
+    await waitFor(() => expect(onAttachmentsChange).toHaveBeenLastCalledWith([]));
+    expect(onAttachmentsChange.mock.calls[0]?.[0]).toHaveLength(1);
+  });
+
+  it("keeps the analysis error visible when remote cleanup itself fails", async () => {
+    api.analyzeSurvey.mockRejectedValue(new Error("Rete non disponibile"));
+    api.remove.mockRejectedValue(new Error("Storage non raggiungibile"));
+    const onAttachmentsChange = vi.fn();
+    renderPanel(vi.fn(), onAttachmentsChange);
+    chooseFile();
+    fillRequest();
+    fireEvent.click(screen.getByRole("button", { name: /Analizza con Impiegata Tecnica/i }));
+
+    expect(await screen.findByText("Rete non disponibile")).toBeInTheDocument();
+    await waitFor(() => expect(api.remove).toHaveBeenCalledTimes(1));
+    expect(onAttachmentsChange).toHaveBeenCalledTimes(1);
+    expect(onAttachmentsChange.mock.calls[0]?.[0]).toHaveLength(1);
+  });
+
+  it("unlinks a selected attachment and removes its remote file", async () => {
+    api.analyzeSurvey.mockResolvedValue({ text: "Analisi ok", error: null });
+    const onAttachmentsChange = vi.fn();
+    renderPanel(vi.fn(), onAttachmentsChange);
+    chooseFile("foto.jpg");
+    chooseFile("planimetria.pdf", "application/pdf");
+    fillRequest();
+    fireEvent.click(screen.getByRole("button", { name: /Analizza con Impiegata Tecnica/i }));
+
+    expect(await screen.findByText("Analisi ok")).toBeInTheDocument();
+    expect(api.upload).toHaveBeenCalledTimes(2);
+    expect(onAttachmentsChange).toHaveBeenLastCalledWith([
+      expect.objectContaining({ name: "foto.jpg", type: "image/jpeg" }),
+      expect.objectContaining({ name: "planimetria.pdf", type: "application/pdf" }),
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: /Rimuovi foto.jpg/i }));
+    await waitFor(() => expect(api.remove).toHaveBeenCalledTimes(1));
+    const removedPaths = api.remove.mock.calls[0]?.[0] as string[];
+    expect(removedPaths).toHaveLength(1);
+    expect(removedPaths[0]).toMatch(/-foto\.jpg$/);
+    expect(onAttachmentsChange).toHaveBeenLastCalledWith([
+      expect.objectContaining({ name: "planimetria.pdf", type: "application/pdf" }),
+    ]);
+    expect(screen.queryByText("foto.jpg")).not.toBeInTheDocument();
+    expect(screen.getByText("planimetria.pdf")).toBeInTheDocument();
   });
 
   it("removes only newly uploaded files when a later upload fails", async () => {
