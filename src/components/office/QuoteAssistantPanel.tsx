@@ -18,10 +18,7 @@ import {
   type QuoteAttachment,
   type QuoteProposal,
 } from "@/lib/office/quote-assistant";
-import {
-  computeQuoteTeamWorkflow,
-  formatFullWorkflowNotes,
-} from "@/lib/office/quote-workflow";
+import { computeQuoteTeamWorkflow, formatFullWorkflowNotes } from "@/lib/office/quote-workflow";
 import {
   createTechnicalDrawings,
   parseDimensions,
@@ -150,7 +147,9 @@ function QuoteTeamWorkflowBox({
     const enrichedNotes = formatFullWorkflowNotes(proposal, workflow);
     const existingNotes = entry.notes.trim();
     const notes =
-      existingNotes && !existingNotes.startsWith("--- REGIA") && !existingNotes.startsWith("--- DISTINTA")
+      existingNotes &&
+      !existingNotes.startsWith("--- REGIA") &&
+      !existingNotes.startsWith("--- DISTINTA")
         ? `${enrichedNotes}\n\nNote preesistenti:\n${existingNotes}`
         : enrichedNotes;
     onApply({ ...applied, notes });
@@ -212,7 +211,11 @@ function QuoteTeamWorkflowBox({
         <button type="button" onClick={() => setActiveTab("cad")} style={tabStyle("cad")}>
           📐 Marta (Disegni CAD)
         </button>
-        <button type="button" onClick={() => setActiveTab("fornitori")} style={tabStyle("fornitori")}>
+        <button
+          type="button"
+          onClick={() => setActiveTab("fornitori")}
+          style={tabStyle("fornitori")}
+        >
           📦 Marta (Fornitori)
         </button>
         <button type="button" onClick={() => setActiveTab("sofia")} style={tabStyle("sofia")}>
@@ -275,7 +278,9 @@ function QuoteTeamWorkflowBox({
       {/* Contenuto Scheda Marta (CAD SVG) */}
       {activeTab === "cad" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-          <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <header
+            style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
+          >
             <span style={{ fontSize: "0.85rem", color: "#475569" }}>
               {drawings.length} schema/i tecnico/i quotato/i in millimetri:
             </span>
@@ -555,7 +560,9 @@ export function QuoteAssistantPanel({
             proposal: fallbackProposal,
           },
         ]);
-        setWarning("Modalità rapida locale attiva: verifica le misure prima della conferma finale.");
+        setWarning(
+          "Modalità rapida locale attiva: verifica le misure prima della conferma finale.",
+        );
       } else {
         setMessages((current) => [
           ...current,

@@ -22,7 +22,8 @@ export function parseDimensions(text: string): { width: number; height: number }
   const lower = text.toLowerCase();
   if (lower.includes("box doccia")) return { width: 800, height: 1950 };
   if (lower.includes("parapetto")) return { width: 2000, height: 1100 };
-  if (lower.includes("porta") || lower.includes("portafinestra")) return { width: 900, height: 2150 };
+  if (lower.includes("porta") || lower.includes("portafinestra"))
+    return { width: 900, height: 2150 };
   return { width: 1200, height: 1400 };
 }
 
@@ -119,9 +120,7 @@ export function generateDrawingSvg(
         parts.push(
           `<path d="M ${lx + leafW - 4} ${innerY + 4} L ${lx + 6} ${innerY + innerH / 2} L ${lx + leafW - 4} ${innerY + innerH - 6}" fill="none" stroke="#94a3b8" stroke-dasharray="4 3" stroke-width="1.5"/>`,
         );
-        parts.push(
-          `<circle cx="${lx + 12}" cy="${innerY + innerH / 2}" r="3" fill="#0f172a"/>`,
-        );
+        parts.push(`<circle cx="${lx + 12}" cy="${innerY + innerH / 2}" r="3" fill="#0f172a"/>`);
       }
     }
   }

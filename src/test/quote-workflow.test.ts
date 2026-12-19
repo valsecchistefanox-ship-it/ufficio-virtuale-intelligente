@@ -47,11 +47,7 @@ describe("Quote team workflow", () => {
     const workflow = computeQuoteTeamWorkflow(proposal());
 
     expect(workflow.handoffs).toHaveLength(3);
-    expect(workflow.handoffs.map((handoff) => handoff.to)).toEqual([
-      "elena",
-      "marta",
-      "sofia",
-    ]);
+    expect(workflow.handoffs.map((handoff) => handoff.to)).toEqual(["elena", "marta", "sofia"]);
     expect(workflow.handoffs.every((handoff) => handoff.from === "giulia")).toBe(true);
     expect(workflow.handoffs.every((handoff) => handoff.status === "Da prendere in carico")).toBe(
       true,
@@ -59,9 +55,9 @@ describe("Quote team workflow", () => {
     expect(workflow.handoffs.every((handoff) => handoff.relatedClient === "Marco Rossi")).toBe(
       true,
     );
-    expect(workflow.handoffs.every((handoff) => handoff.relatedJob === "Preventivo serramenti")).toBe(
-      true,
-    );
+    expect(
+      workflow.handoffs.every((handoff) => handoff.relatedJob === "Preventivo serramenti"),
+    ).toBe(true);
     expect(new Set(workflow.handoffs.map((handoff) => handoff.id)).size).toBe(3);
 
     expect(workflow.handoffs[0]?.title).toContain("fattura acconto");
