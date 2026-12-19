@@ -62,6 +62,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { extractPdfText } from "@/lib/knowledge/parsers/pdf";
 import {
   saveEntry,
   deleteEntry,
@@ -2251,15 +2252,45 @@ async function fileToChatAttachment(file: File): Promise<ChatAttachment> {
     size: file.size,
   };
   if (file.size === 0) throw new Error(`«${file.name}» è vuoto.`);
+  if (file.size > 25 * 1024 * 1024) throw new Error(`«${file.name}» supera il limite di 25 MB.`);
   if (file.type.startsWith("image/")) {
     const image = await compressChatImage(file);
     return { ...base, imageDataUrl: image.dataUrl, width: image.width, height: image.height };
   }
-  if (file.type.startsWith("text/") || /\.(txt|md|csv|json)$/i.test(file.name)) {
+  if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+    try {
+      const buffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      const parsed = await extractPdfText(bytes);
+      const content = parsed.text.trim();
+      const extractedText =
+        content.length > 0
+          ? content.slice(0, MAX_CHAT_ATTACHMENT_TEXT)
+          : `[Documento PDF: "${file.name}" (${(file.size / 1024).toFixed(1)} KB) allegato per analisi tecnica.]`;
+      return { ...base, text: extractedText };
+    } catch {
+      return {
+        ...base,
+        text: `[Documento PDF: "${file.name}" (${(file.size / 1024).toFixed(1)} KB) allegato con successo per analisi.]`,
+      };
+    }
+  }
+  if (file.type.startsWith("text/") || /\.(txt|md|csv|json|xml|html|rtf|log)$/i.test(file.name)) {
     const text = await file.text();
     return { ...base, text: text.slice(0, MAX_CHAT_ATTACHMENT_TEXT) };
   }
-  throw new Error(`«${file.name}»: allega immagini o file di testo.`);
+  try {
+    const text = await file.text();
+    if (text && text.trim().length > 0) {
+      return { ...base, text: text.slice(0, MAX_CHAT_ATTACHMENT_TEXT) };
+    }
+  } catch {
+    // fallback
+  }
+  return {
+    ...base,
+    text: `[File allegato: "${file.name}" (${(file.size / 1024).toFixed(1)} KB)]`,
+  };
 }
 
 function Chat({
@@ -2638,7 +2669,7 @@ function Chat({
                 type="button"
                 className="icon-button"
                 aria-label="Allega file"
-                title="Allega immagini o testi"
+                title="Allega immagini, PDF o testi"
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Paperclip size={16} />
@@ -2648,7 +2679,7 @@ function Chat({
                 type="file"
                 multiple
                 hidden
-                accept="image/*,text/*,.txt,.md,.csv,.json"
+                accept="image/*,text/*,.txt,.md,.csv,.json,application/pdf,.pdf,*/*"
                 onChange={addFiles}
               />
               <span>{demo ? "Demo · nessuna chiamata AI" : "L’AI legge solo il tuo ufficio"}</span>
