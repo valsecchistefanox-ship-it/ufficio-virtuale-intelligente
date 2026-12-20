@@ -24,7 +24,7 @@ import { enforceRateLimit } from "./knowledge/rate-limit";
 
 export const getOffice = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     z.object({
       section: z.enum(sections),
       q: z.string().max(100).default(""),
@@ -37,7 +37,7 @@ export const getOffice = createServerFn({ method: "GET" })
   });
 export const saveEntry = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ entry: entrySchema, confirmed: z.literal(true) }))
+  .validator(z.object({ entry: entrySchema, confirmed: z.literal(true) }))
   .handler(async ({ data, context }) => {
     const e = data.entry;
     validateStatus(e);
@@ -135,7 +135,7 @@ export const saveEntry = createServerFn({ method: "POST" })
 /** Imports validated backup entries as new records, never overwriting existing rows. */
 export const importEntries = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     z.object({
       entries: z
         .array(entrySchema.omit({ id: true }))
@@ -236,7 +236,7 @@ export const importEntries = createServerFn({ method: "POST" })
   });
 export const deleteEntry = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     z.object({
       kind: z.enum(["clienti", "lavori", "listino", "agenda", "fatture", "email"]),
       id: z.string().uuid(),
@@ -255,7 +255,7 @@ export const deleteEntry = createServerFn({ method: "POST" })
   });
 export const saveSkill = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     z.object({ assistantId: assistantSchema, content: z.string().trim().min(30).max(16000) }),
   )
   .handler(async ({ data, context }) => {
@@ -267,7 +267,7 @@ export const saveSkill = createServerFn({ method: "POST" })
   });
 export const saveSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     z.object({
       name: z.string().trim().min(1).max(80),
       sector: z.string().trim().min(1).max(200),
@@ -305,7 +305,7 @@ export const saveSettings = createServerFn({ method: "POST" })
   });
 export const getMessages = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ assistantId: assistantSchema }))
+  .validator(z.object({ assistantId: assistantSchema }))
   .handler(async ({ data, context }) => {
     const first = await context.supabase
       .from("office_messages")
@@ -340,7 +340,7 @@ const chatAttachmentSchema = z.object({
 
 export const askAssistant = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     z.object({
       assistantId: assistantSchema,
       message: z.string().trim().min(1).max(4000),
@@ -396,7 +396,7 @@ const createHandoffSchema = z
 
 export const createHandoff = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(createHandoffSchema)
+  .validator(createHandoffSchema)
   .handler(async ({ data, context }) => {
     const { createHandoffForUser } = await import("./office/handoffs.server");
     const result = await createHandoffForUser(context.supabase, context.userId, data);
@@ -405,7 +405,7 @@ export const createHandoff = createServerFn({ method: "POST" })
 
 export const updateHandoffStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     z.object({
       id: z.string().min(1).max(80),
       status: z.enum(["Da prendere in carico", "In lavorazione", "Completato"]).optional(),
@@ -418,7 +418,7 @@ export const updateHandoffStatus = createServerFn({ method: "POST" })
 
 export const importHandoffs = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     z.object({
       handoffs: z.array(handoffSchema).max(40),
     }),
@@ -437,7 +437,7 @@ export const getWorkspaceExtensions = createServerFn({ method: "GET" })
 
 export const saveWorkspaceExtensions = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     z.object({
       extensions: cloudWorkspaceExtensionsSchema,
       expectedRevision: z.number().int().min(0).optional(),
@@ -451,7 +451,7 @@ export const saveWorkspaceExtensions = createServerFn({ method: "POST" })
 
 export const analyzeQuoteAssistant = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(quoteAssistantRequestSchema)
+  .validator(quoteAssistantRequestSchema)
   .handler(async ({ data, context }) => {
     enforceRateLimit("analysis", context.userId);
     const { analyzeQuoteAssistant: run } = await import("./office/quote-assistant.server");

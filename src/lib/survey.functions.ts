@@ -8,7 +8,7 @@ import { enforceRateLimit } from "./knowledge/rate-limit";
 
 export const analyzeSurvey = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     z.object({
       entry: entrySchema,
       attachments: z.array(attachmentSchema).min(1).max(6),
